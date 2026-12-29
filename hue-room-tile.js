@@ -127,7 +127,8 @@
     ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
     h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--secondary-text-color); }
-    .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px 8px; }
+    /* The circles line up with the icons of the rows; a label may be wider than its circle. */
+    .scenes { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 12px 28px; }
     .scene { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
       font-size: 12px; line-height: 1.2; letter-spacing: .2px; color: var(--primary-text-color); }
     .dot { position: relative; width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center;
@@ -137,7 +138,7 @@
     .scene.active { font-weight: 500; }
     .scene.active .dot { background: var(--color); color: #fff; }
     .scene.active .dot::before { opacity: 0; }
-    .scene span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .scene span { width: 72px; margin: 0 -12px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
     .error { padding: 16px; color: var(--error-color); }
   `;
 
