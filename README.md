@@ -10,6 +10,7 @@ Control a Philips Hue room from one small tile that looks like it belongs to Hom
 
 - Follows your theme, in light and dark mode
 - Dims only the lights that are on, and keeps their proportions
+- Shows the colors of all lights that are on, right in the slider
 - Shows which scene is active
 - Set up in the visual editor, no YAML needed
 - Needs no other custom card
@@ -39,7 +40,20 @@ entity: light.living_room
 | `entity` | **Required.** The light that the Hue integration creates for a room or zone |
 | `name` | A text, or a combination of entity, device, area and floor name |
 | `icon` | An icon instead of the room's own |
+| `slider_position` | `inline` (default): next to the name. `bottom`: on its own line. `none`: no slider |
 | `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
+
+### Position of the slider
+
+With the slider on its own line or without it, the tile also fits half the width.
+
+![The three positions of the slider: next to the name, below it, and none](https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/slider-position.png)
+
+```yaml
+type: custom:hue-room-tile
+entity: light.living_room
+slider_position: bottom
+```
 
 ### The content of the pop-up as a card
 
@@ -54,7 +68,7 @@ entity: light.living_room
 
 - **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off.
 - **Name**: opens the pop-up (tile) or the light's details (pop-up).
-- **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness.
+- **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. Its gradient has the colors of the lights that are on, sorted like a rainbow.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette.
 - **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.
 

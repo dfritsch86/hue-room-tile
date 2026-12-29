@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -41,6 +41,23 @@
     if (!isOn(st)) return 'var(--state-inactive-color, #9e9e9e)';
     const rgb = tileRgb(st);
     return rgb ? `rgb(${rgb.join(',')})` : 'var(--state-light-active-color, var(--amber-color, #ffc107))';
+  }
+
+  // The colors of the lights that are on, as a gradient. Similar colors count once. They are in
+  // the order of the rainbow, starting after its largest gap, so that they blend well.
+  const BLEND = window.CSS && CSS.supports('background', 'linear-gradient(90deg in oklab, red, blue)') ? ' in oklab' : '';
+  function gradientOf(lights) {
+    const colors = [];
+    for (const rgb of lights.map(tileRgb)) {
+      if (rgb && !colors.some((c) => Math.hypot(...c.map((v, i) => v - rgb[i])) < 24)) colors.push(rgb);
+    }
+    if (colors.length < 2) return '';
+    const hue = ([r, g, b]) => (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180 / Math.PI + 360) % 360;
+    const sorted = colors.map((rgb) => ({ rgb, hue: hue(rgb) })).sort((a, b) => a.hue - b.hue);
+    const gaps = sorted.map((c, i) => (i ? c.hue - sorted[i - 1].hue : c.hue + 360 - sorted[sorted.length - 1].hue));
+    const start = gaps.indexOf(Math.max(...gaps));
+    const stops = [...sorted.slice(start), ...sorted.slice(0, start)].map((c) => `rgb(${c.rgb.join(',')})`);
+    return `linear-gradient(90deg${BLEND}, ${stops.join(', ')})`;
   }
 
   // New brightness (in %) for lights that are on, so that their average becomes `target` and
@@ -91,17 +108,29 @@
   // The few words Home Assistant has no translation for. Everything else comes from it.
   const TEXT = {
     en: { scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
-      room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights' },
+      room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights',
+      slider: 'Slider position', inline: 'Next to the name', bottom: 'Below the name',
+      none: 'No slider', position: 'Default: next to the name' },
     de: { scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
-      room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen' },
+      room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen',
+      slider: 'Position des Reglers', inline: 'Neben dem Namen', bottom: 'Unter dem Namen',
+      none: 'Kein Regler', position: 'Standard: neben dem Namen' },
     es: { scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
-      room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces' },
+      room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces',
+      slider: 'Posición del control deslizante', inline: 'Junto al nombre', bottom: 'Debajo del nombre',
+      none: 'Sin control deslizante', position: 'Por defecto: junto al nombre' },
     fr: { scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
-      room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes' },
+      room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes',
+      slider: 'Position du curseur', inline: 'À côté du nom', bottom: 'Sous le nom',
+      none: 'Sans curseur', position: 'Par défaut : à côté du nom' },
     it: { scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
-      room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci' },
+      room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci',
+      slider: 'Posizione del cursore', inline: 'Accanto al nome', bottom: 'Sotto il nome',
+      none: 'Nessun cursore', position: 'Predefinito: accanto al nome' },
     nl: { scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
-      room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen' },
+      room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen',
+      slider: 'Positie van de schuifregelaar', inline: 'Naast de naam', bottom: 'Onder de naam',
+      none: 'Geen schuifregelaar', position: 'Standaard: naast de naam' },
   };
   const textFor = (language) => TEXT[(language || 'en').split('-')[0]] || TEXT.en;
   // The editor form gets no data, but Home Assistant sets the page's language.
@@ -115,6 +144,9 @@
     }
   }
 
+  // Where the small card has its slider, named like the features of Home Assistant's own tile.
+  const POSITIONS = ['inline', 'bottom', 'none'];
+
   // The parts of Home Assistant's data the cards subscribe to, by the key of their context:
   // https://developers.home-assistant.io/docs/frontend/data#available-contexts
   const CONTEXTS = {
@@ -126,19 +158,23 @@
   };
 
   // The editor form. Hue gives the devices of its rooms and zones the model "Room" or "Zone".
-  function configForm(extra = []) {
+  function configForm(tile) {
     const text = editorText();
+    const options = POSITIONS.map((value) => ({ value, label: text[value] }));
     const filter = ['Room', 'Zone'].map((model) => ({ domain: 'light', integration: 'hue', device: { model } }));
     return {
       schema: [
         { name: 'entity', required: true, selector: { entity: { filter } } },
         { name: 'name', selector: { entity_name: {} }, context: { entity: 'entity' } },
         { name: 'icon', selector: { icon: {} }, context: { icon_entity: 'entity' } },
-        ...extra,
+        ...(tile ? [
+          { name: 'slider_position', selector: { select: { mode: 'dropdown', options } } },
+          { name: 'tap_action', selector: { ui_action: {} } },
+        ] : []),
       ],
       // Undefined keeps Home Assistant's own, translated label.
-      computeLabel: (field) => (field.name === 'entity' ? text.room : undefined),
-      computeHelper: (field) => (field.name === 'tap_action' ? text.tap : undefined),
+      computeLabel: (field) => ({ entity: text.room, slider_position: text.slider })[field.name],
+      computeHelper: (field) => ({ slider_position: text.position, tap_action: text.tap })[field.name],
     };
   }
 
@@ -183,8 +219,22 @@
     .name { font-size: 14px; font-weight: 500; line-height: 1.6; letter-spacing: .1px; }
     .state { font-size: 12px; line-height: 1.2; letter-spacing: .4px; }
     ha-control-slider, ha-control-switch { flex: none; width: var(--control); }
+    /* The slider on its own line, with the sizes of a tile feature. */
+    ha-card:not(.plain) .row.bottom { flex: 1; display: grid; grid-template: minmax(54px, 1fr) 42px / auto minmax(0, 1fr);
+      gap: 0 10px; padding-bottom: 12px; --control: calc(100% - 4px); --thickness: 42px; }
+    .row.bottom > :nth-child(3) { grid-column: 1 / -1; margin: 0 2px; }
     ha-control-slider { --control-slider-color: var(--color); --control-slider-background: var(--color);
-      --control-slider-background-opacity: .2; --control-slider-thickness: 36px; --control-slider-border-radius: 12px; }
+      --control-slider-background-opacity: .2; --control-slider-thickness: var(--thickness, 36px); --control-slider-border-radius: 12px; }
+    /* Several colors: a gradient in the slider's background slot. It fits the filled part, whose
+       width is the one the slider gives its own bar, with room for the handle. */
+    .paint { display: none; }
+    .gradient .paint { display: block; }
+    .gradient ha-control-slider { --control-slider-color: transparent; --control-slider-background: transparent; }
+    .gradient ha-control-slider.keyboard { outline: 2px solid var(--color); outline-offset: 2px; border-radius: 12px; }
+    .paint div { position: absolute; inset: 0; background: var(--gradient); opacity: .2; }
+    .paint div + div { --handle: calc(var(--thickness, 36px) / 4 + 4px); inset-inline-end: auto; opacity: 1; border-radius: 12px;
+      width: calc(var(--fill, 0) * (100% - var(--handle)) + var(--handle)); transition: width .18s ease-in-out; }
+    .moving .paint div + div { transition: none; }
     ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
     input { flex: none; margin: 0; accent-color: var(--color); }
@@ -226,7 +276,15 @@
       this.root.append(this.icon, this.info);
       if (onLevel) {
         this.slider = el('ha-control-slider', '', { min: 1, max: 100, step: 1, unit: '%' });
+        const paint = el('div', 'paint', { slot: 'background' });
+        paint.append(el('div'), el('div'));
+        this.slider.append(paint);
         this.slider.addEventListener('slider-moved', (ev) => this._moved(ev.detail.value));
+        // The slider draws its focus ring in the color that a gradient replaces.
+        this.slider.addEventListener('keyup', () => this.slider.classList.add('keyboard'));
+        for (const type of ['pointerdown', 'focusout']) {
+          this.slider.addEventListener(type, () => this.slider.classList.remove('keyboard'));
+        }
         this.slider.addEventListener('value-changed', (ev) => this._chosen(Number(ev.detail.value), onLevel));
         this.root.append(this.slider);
         replaceIfMissing('ha-control-slider', () => {
@@ -249,14 +307,27 @@
 
     _moved(value) {
       this.moving = value !== undefined;
-      if (this.moving && this.last) this.state.textContent = this.last.percent(Math.round(value));
+      this.root.classList.toggle('moving', this.moving);
+      if (this.moving) {
+        this._fillTo(this.slider.value);
+        if (this.last) this.state.textContent = this.last.percent(Math.round(value));
+      } else {
+        // Nothing chosen: the movement was canceled.
+        queueMicrotask(() => { if (!this.moving && this.held === undefined && this.last) this.update(this.last); });
+      }
+    }
+
+    _fillTo(level) {
+      this.root.style.setProperty('--fill', (clamp(level || 1, 1, 100) - 1) / 99);
     }
 
     _chosen(value, onLevel) {
       this.moving = false;
+      this.root.classList.remove('moving');
       if (!value) return;
       // Keep the chosen value until the lights have reported theirs.
       this.held = value;
+      this._fillTo(value);
       clearTimeout(this.timer);
       this.timer = setTimeout(() => { this.held = undefined; if (this.last) this.update(this.last); }, 2500);
       onLevel(value);
@@ -284,6 +355,13 @@
         this.slider.showHandle = !!v.on;
         const level = this.held !== undefined ? this.held : (v.on ? v.level : undefined);
         if (!this.moving) this.slider.value = level === undefined && this.slider.type === 'range' ? 1 : level;
+        if (!this.moving) this._fillTo(level);
+        const gradient = (v.on && v.gradient) || '';
+        if (gradient !== this.gradient) {
+          this.gradient = gradient;
+          this.root.classList.toggle('gradient', !!gradient);
+          this.root.style.setProperty('--gradient', gradient || 'none');
+        }
       }
       if (this.toggle) {
         this.toggle.disabled = !!v.gone;
@@ -388,11 +466,11 @@
       for (const [level, ids] of byLevel) this._call('light', 'turn_on', { entity_id: ids, brightness_pct: level });
     }
 
-    _roomRow(onInfo) {
+    _roomRow(onInfo, slider = true) {
       return new Row({
         onIcon: () => this._switch(this._room.group.entity_id, !this._room.on.length),
         onInfo,
-        onLevel: (value) => this._setRoomLevel(value),
+        onLevel: slider && ((value) => this._setRoomLevel(value)),
       });
     }
 
@@ -406,6 +484,7 @@
         gone: isGone(group),
         on: on.length > 0,
         level: average,
+        gradient: gradientOf(on),
         percent: this._percent,
         state: on.length
           ? this._text.on.replace('{n}', on.length).replace('{m}', lights.length) + (average ? ` · ${this._percent(average)}` : '')
@@ -470,11 +549,23 @@
   }
 
   class HueRoomTile extends HueRoomBase {
-    static getConfigForm() { return configForm([{ name: 'tap_action', selector: { ui_action: {} } }]); }
+    static getConfigForm() { return configForm(true); }
 
-    getCardSize() { return 1; }
+    setConfig(config) {
+      const position = config && config.slider_position;
+      if (position && !POSITIONS.includes(position)) throw new Error(`Set slider_position to ${POSITIONS.join(', ')}`);
+      super.setConfig(config);
+    }
 
-    getGridOptions() { return { columns: 12, rows: 1, min_columns: 6, min_rows: 1 }; }
+    get _position() { return (this._config && this._config.slider_position) || 'inline'; }
+
+    getCardSize() { return this._position === 'bottom' ? 2 : 1; }
+
+    // Half the width like Home Assistant's own tile, unless the slider is next to the name.
+    getGridOptions() {
+      const rows = this.getCardSize();
+      return { columns: this._position === 'inline' ? 12 : 6, rows, min_columns: 6, min_rows: rows };
+    }
 
     _build(card) {
       this._row = this._roomRow(() => {
@@ -484,7 +575,8 @@
           return;
         }
         this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity, tap_action }, action: 'tap' }, bubbles: true, composed: true }));
-      });
+      }, this._position !== 'none');
+      this._row.root.classList.add(this._position);
       card.append(this._row.root);
     }
 
