@@ -25,11 +25,31 @@ const CARDS = [
   { entity: 'light.living_room', name: 'Lost scene', turn_on_scene: 'scene.gone' },
 ].map((card) => ({ type: 'custom:hue-room-tile', ...card }));
 
+// Every form of the tile, each followed by Home Assistant's own tile with controls in the same places.
+const feature = (...types) => ({ features: types.map((type) => ({ type })) });
+const PAIRS = [
+  [{ show: 'nothing' }, {}, 6, 1],
+  [{ show: 'slider' }, { ...feature('light-brightness'), features_position: 'inline' }, 12, 1],
+  [{ show: 'slider', slider_position: 'bottom' }, feature('light-brightness'), 6, 2],
+  [{ show: 'scenes' }, feature('light-brightness'), 6, 2],
+  [{ show: 'slider_and_scenes' }, feature('light-brightness'), 12, 2],
+  [{ show: 'slider_and_scenes', slider_position: 'bottom' }, feature('light-brightness', 'light-brightness'), 6, 3],
+];
+const pairs = (options) => PAIRS.flatMap(([own, native, columns, rows]) => [
+  { type: 'custom:hue-room-tile', ...own }, { type: 'tile', ...native },
+].map((card) => ({ ...card, entity: 'light.living_room', name: 'Same', ...options(columns, rows) })));
+
 const view = (viewPath, cards) => ({ title: viewPath, path: viewPath, type: 'sections', sections: [{ type: 'grid', cards }] });
 const DASHBOARD = { views: [
   view('tiles', CARDS),
   view('one', [CARDS[0]]),
   view('lights', [{ type: 'custom:hue-room-lights', entity: 'light.living_room' }]),
+  // In a slot with a fixed height, in a higher one, in one that follows the card, and without slots.
+  view('fixed', pairs((columns, rows) => ({ grid_options: { columns, rows } }))),
+  view('higher', pairs((columns, rows) => ({ grid_options: { columns, rows: rows + 1 } }))),
+  view('auto', pairs((columns) => ({ grid_options: { columns, rows: 'auto' } }))),
+  { title: 'masonry', path: 'masonry', cards: pairs(() => ({})) },
+  { title: 'lights-masonry', path: 'lights-masonry', cards: [{ type: 'custom:hue-room-lights', entity: 'light.living_room' }] },
 ] };
 // What record.js shows.
 const DEMO = { views: [{ title: 'Home', path: 'home', type: 'sections', sections: [{ type: 'grid', cards: [

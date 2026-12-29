@@ -178,7 +178,7 @@ test.describe('Actions', () => {
       await expect(press).toHaveClass(/pressed/);
       const [ripple, card] = await tile(page, index).evaluate((node) => ['ha-ripple', 'ha-card']
         .map((name) => node.shadowRoot.querySelector(name).getBoundingClientRect().width));
-      expect(Math.abs(ripple - card)).toBeLessThan(3);
+      expect.soft(Math.abs(ripple - card)).toBeLessThan(3);
       const [pressed, light] = await tile(page, index).evaluate((node) => [['ha-ripple', '--ha-ripple-color'], ['.icon', '--color']]
         .map(([part, name]) => getComputedStyle(node.shadowRoot.querySelector(part)).getPropertyValue(name)));
       expect(light).not.toBe('');
@@ -503,6 +503,57 @@ test.describe('Unusual rooms', () => {
   test('a missing room says so', async ({ page }) => {
     await open(page, 'tiles');
     await expect(tile(page, 8)).toContainText('Entity not found: light.missing');
+  });
+});
+
+test.describe('Same sizes as the native tile', () => {
+  // The card's height, the middle of its icon and the boxes of its controls, from the card's outer edge.
+  const measure = (element) => element.evaluate((host) => {
+    const find = (root, selector) => [...root.querySelectorAll('*')].flatMap((node) => [
+      ...(node.matches(selector) ? [node] : []), ...(node.shadowRoot ? find(node.shadowRoot, selector) : [])]);
+    const card = find(host.shadowRoot, 'ha-card')[0].getBoundingClientRect();
+    const icon = find(host.shadowRoot, '.icon, ha-tile-icon')[0].getBoundingClientRect();
+    return {
+      height: card.height,
+      icon: [icon.x + icon.width / 2 - card.x, icon.y + icon.height / 2 - card.y],
+      controls: find(host.shadowRoot, 'ha-control-slider, ha-control-select-menu').map((node) => {
+        const box = node.getBoundingClientRect();
+        return [box.x - card.x, box.y - card.y, card.right - box.right, box.height];
+      }),
+    };
+  });
+  const flat = ({ height, icon, controls }) => [height, ...icon, ...controls.flat()];
+
+  for (const layout of ['fixed', 'higher', 'auto', 'masonry']) {
+    for (const border of ['', '0px', '4px']) {
+      test(`${layout}, border ${border || 'of the theme'}`, async ({ page }) => {
+        await open(page, layout);
+        if (border) {
+          await page.evaluate((width) => document.documentElement.style.setProperty('--ha-card-border-width', width), border);
+          await page.waitForTimeout(300);
+        }
+        const natives = page.locator('hui-tile-card');
+        await expect(natives).toHaveCount(6);
+        for (let i = 0; i < 6; i += 1) {
+          const own = await measure(tile(page, i));
+          const other = await measure(natives.nth(i));
+          // The native tile has nothing like the slider next to the name with a menu below: compare the menu.
+          if (i === 4) own.controls.shift();
+          const [a, b] = [flat(own), flat(other)];
+          const text = `tile ${i}: ${JSON.stringify(own)} native: ${JSON.stringify(other)}`;
+          expect(a.length, text).toBe(b.length);
+          a.forEach((value, n) => expect.soft(Math.abs(value - b[n]), text).toBeLessThan(0.6));
+        }
+      });
+    }
+  }
+
+  test('the content of the pop-up fills the width without sections too', async ({ page }) => {
+    await open(page, 'lights-masonry');
+    const card = await page.locator('hue-room-lights ha-card').boundingBox();
+    expect(card.width).toBeGreaterThan(380);
+    const last = await page.locator('hue-room-lights .row').last().boundingBox();
+    expect(card.y + card.height).toBeGreaterThanOrEqual(last.y + last.height - 1);
   });
 });
 

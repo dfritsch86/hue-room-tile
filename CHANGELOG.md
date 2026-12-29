@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3 (2026-12-29)
+
+**Fixed**
+- The tile has the same height as Home Assistant's own tiles next to it. Before, a tile with the scene menu or with the slider on its own line was a little shorter.
+- The slider and the scene menu sit in exactly the same place as the controls of Home Assistant's own tile, also with themes that have thicker borders or none. The slider next to the name is a few pixels narrower for that.
+
 ## 0.8.2 (2026-12-29)
 
 **Better**

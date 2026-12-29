@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.2';
+  const VERSION = '0.8.3';
 
   // ---------------------------------------------------------------- helpers
 
@@ -285,11 +285,14 @@
   }
 
   const STYLE = `
-    :host { display: block; }
-    ha-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
+    ha-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
     ha-card.plain { height: auto; background: none; border: none; box-shadow: none; border-radius: 0; gap: 12px; }
     .row { display: flex; align-items: center; gap: 10px; min-height: 42px; min-width: 0; --control: calc(50% - 4px); }
-    ha-card:not(.plain) .row { min-height: 54px; padding: 0 10px; --control: calc(50% - 10px); }
+    /* As in Home Assistant's own tile: sizes count from the outer edge of the card, whatever the width of
+       the theme's border, and the name takes the space that is left. */
+    ha-card:not(.plain) { --border: var(--ha-card-border-width, 1px); }
+    ha-card:not(.plain) .row { flex: 1; min-height: 56px; margin: calc(-1 * var(--border)); padding-inline: 10px 12px;
+      --control: calc(50% - 13px - var(--column-gap, 0px) / 2); }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
       -webkit-tap-highlight-color: transparent; }
     button:disabled { cursor: default; opacity: .5; }
@@ -314,9 +317,9 @@
     .state { font-size: 12px; line-height: 1.2; letter-spacing: .4px; }
     ha-control-slider, ha-control-switch { flex: none; width: var(--control); }
     /* The slider on its own line, with the sizes of a tile feature. */
-    ha-card:not(.plain) .row.bottom { flex: 1; display: grid; grid-template: minmax(54px, 1fr) 42px / auto minmax(0, 1fr);
-      gap: 0 10px; padding-bottom: 12px; --control: calc(100% - 4px); --thickness: 42px; }
-    .row.bottom > :nth-child(3) { grid-column: 1 / -1; margin: 0 2px; }
+    ha-card:not(.plain) .row.bottom { display: grid; grid-template: minmax(56px, 1fr) 42px / auto minmax(0, 1fr);
+      gap: 0 10px; padding-bottom: 12px; --control: calc(100% - 2px); --thickness: 42px; }
+    .row.bottom > :nth-child(3) { grid-column: 1 / -1; margin-inline-start: 2px; }
     ha-control-slider { --control-slider-color: var(--hue-room-slider-color, var(--color)); --control-slider-background: var(--hue-room-slider-color, var(--color));
       --control-slider-background-opacity: .2; --control-slider-thickness: var(--thickness, 36px); --control-slider-border-radius: 12px; }
     /* Several colors: a gradient in the slider's background slot. It fits the filled part, whose
@@ -365,8 +368,8 @@
     .scene.active .dot::before { opacity: 0; }
     .scene span { width: 72px; margin: 0 -12px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
     /* The scenes on the tile: a drop-down menu, with the sizes of a tile feature. */
-    .menu { position: relative; z-index: 1; flex: none; display: block; box-sizing: border-box; width: calc(100% - 24px);
-      height: 42px; margin: 0 12px 12px; line-height: 1.2; --control-select-menu-height: 42px;
+    .menu { position: relative; z-index: 1; flex: none; display: block; box-sizing: border-box;
+      height: 42px; margin: var(--border) calc(12px - var(--border)) calc(12px - var(--border)); line-height: 1.2; --control-select-menu-height: 42px;
       --control-select-menu-border-radius: 12px; --control-select-menu-focus-color: var(--color); }
     select.menu { padding: 0 10px; border: 0; border-radius: 12px; font: inherit; font-size: 14px;
       color: var(--primary-text-color); background: var(--secondary-background-color); }
