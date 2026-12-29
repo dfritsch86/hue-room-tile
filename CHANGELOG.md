@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.0 (2026-12-29)
+
+**New**
+- **State content**: choose what the tile says below its name, and in which order: state, lights on, brightness, active scene, moving scene, color temperature and last changed. **Hide state** leaves only the name. In YAML: `state_content` and `hide_state`.
+- **Features**: add the brightness slider and the scene menu one by one with **Add feature**, put them in any order, and choose whether they start next to the name or below it, all as on Home Assistant's own tile. In YAML: `features` and `features_position`. The old options `show` and `slider_position` keep working.
+- Both features also work on Home Assistant's own tile card, for Hue rooms and zones.
+- **Start dynamic scenes moving**: a dynamic scene that you choose on the card starts moving right away. In YAML: `start_dynamic`.
+- **Hide the dynamic scene controls** in the pop-up. In YAML: `hide_dynamic`.
+- **Icon actions**: choose what a tap, a hold and a double tap on the icon do. A tap still switches the room by default. In YAML: `icon_tap_action`, `icon_hold_action` and `icon_double_tap_action`.
+
+**Better**
+- The card's settings are grouped in folded sections, like those of Home Assistant's own tile.
+- The icon and the name are now Home Assistant's own elements. They follow the font sizes, colors and icon shape of your theme, and react to the mouse, presses and the keyboard like the tile card.
+- The pop-up greys out **Speed** while the dynamic scene stands still, because Hue only takes a new speed by starting the scene.
+
+**Fixed**
+- The speed slider no longer shifts a little when you switch the movement.
+- The color temperature slider has the same space on all sides.
+
+**Changed**
+- There are no plain browser controls any more in case an update of Home Assistant removes an element that the card uses.
+
 ## 0.9.0 (2026-12-29)
 
 **New**

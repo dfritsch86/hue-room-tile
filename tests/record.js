@@ -90,7 +90,7 @@ const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output
 
   await drag(tile.locator('ha-control-slider'), 0.6, 0.9, 0.5);
   await page.waitForTimeout(600);
-  await tap(tile.locator('.info'), 0.4);
+  await tap(tile.locator('ha-tile-info'), 0.4);
   await room.locator('.row').first().waitFor();
   await raise(900);
   await tap(room.locator('.scene', { hasText: 'Movie night' }).locator('.dot'));
@@ -98,7 +98,7 @@ const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output
   await drag(row('All lights').locator('ha-control-slider'), 0.3, 0.7);
   await page.waitForTimeout(700);
   // The details of a light, with Home Assistant's own controls.
-  await tap(row('Shelf').locator('.info'), 0.3);
+  await tap(row('Shelf').locator('ha-tile-info'), 0.3);
   const details = page.locator('hue-room-dialog ha-more-info-info ha-control-slider').first();
   await details.waitFor();
   await raise(1000);

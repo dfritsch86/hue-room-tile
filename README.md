@@ -42,38 +42,41 @@ entity: light.living_room
 | `entity` | **Required.** The light that the Hue integration creates for a room or zone |
 | `name` | A text, or a combination of entity, device, area and floor name |
 | `icon` | An icon instead of the room's own |
-| `show` | What else the tile shows: `slider` (default), `scenes`, `slider_and_scenes` or `nothing` |
+| `state_content` | What the tile says below the name, one or a list of: `state`, `lights_on`, `brightness`, `active_scene`, `moving`, `color_temp_kelvin`, `last_changed`, or an attribute of the light (default: `lights_on` and `brightness`) |
+| `hide_state` | `true` leaves only the name |
+| `features` | The controls on the tile, see [Features](#features) (default: the brightness slider next to the name) |
+| `features_position` | `bottom`: all below the name. `inline`: the first one next to the name, the others below, in two columns if there are several (before Home Assistant had columns, one below the other). Without `features`, the slider is `inline`; with them, the default is `bottom` |
 | `turn_on_scene` | A scene to start when the icon switches the room on, instead of all lights (default: none) |
 | `scenes_style` | The scenes in the pop-up: `tiles` (default) for round tiles, or `dropdown` for a menu in one line |
-| `slider_position` | `inline` (default): next to the name. `bottom`: on its own line |
+| `start_dynamic` | `true`: a dynamic scene that you choose on the card starts moving right away (default: `false`) |
+| `hide_dynamic` | `true`: the pop-up has no controls for dynamic scenes (default: `false`) |
 | `slider_color` | `gradient` (default): the colors of all lights that are on. `state`: one color, that of the room. Or a color such as `teal` or `#8855ff` |
 | `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
-| `hold_action` | An action for holding the name (default: none) |
-| `double_tap_action` | An action for a double tap on the name (default: none). With it, a single tap reacts a moment later |
+| `icon_tap_action` | An action for a tap on the icon, instead of switching the room. `none` leaves the icon without a reaction |
+| `hold_action`, `icon_hold_action` | An action for holding the name or the icon (default: none) |
+| `double_tap_action`, `icon_double_tap_action` | An action for a double tap on the name or the icon (default: none). With it, a single tap reacts a moment later |
 
-### Scenes on the tile
+### Features
 
-The scenes of the room in a drop-down menu, instead of the slider or together with it. The menu always shows the active scene, also if it was started somewhere else. The tile gets one line higher.
+Add them in the card's settings with **Add feature**, as on Home Assistant's own tile, and drag them into the order you like:
+
+- **Room brightness** (`custom:hue-room-brightness`): the slider
+- **Scenes of the room** (`custom:hue-room-scenes`): a drop-down menu. It always shows the active scene, also if it was started somewhere else
 
 <img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/scenes.png" width="412" alt="A tile with the slider and the scene menu, and a narrow one with only the scene menu">
 
 ```yaml
 type: custom:hue-room-tile
 entity: light.living_room
-show: scenes
+features_position: inline
+features:
+  - type: custom:hue-room-brightness
+  - type: custom:hue-room-scenes
 ```
 
-### Position of the slider
+With `features: []` the tile has none. Both features also work on Home Assistant's own tile card, for a light that is a Hue room or zone.
 
-With the slider on its own line or without it, the tile takes half the width.
-
-![The three positions of the slider: next to the name, below it, and none](https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/slider-position.png)
-
-```yaml
-type: custom:hue-room-tile
-entity: light.living_room
-slider_position: bottom
-```
+The options `show` and `slider_position` of version 0.9 and older keep working. Changing the features in the card's settings replaces them.
 
 ### Hold and double tap
 
@@ -91,7 +94,7 @@ hold_action:
 
 ### The content of the pop-up as a card
 
-**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name`, `icon`, `slider_color`, `turn_on_scene` and `scenes_style`.
+**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name`, `icon`, `slider_color`, `turn_on_scene`, `scenes_style`, `start_dynamic` and `hide_dynamic`.
 
 ```yaml
 type: custom:hue-room-lights
@@ -105,12 +108,12 @@ entity: light.living_room
 - **Name**: opens the pop-up (tile) or the light's details (pop-up). The arrow in the details goes back to the room. Swiping down or the back button closes everything.
 - **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. By default, its gradient has the colors of the lights that are on, sorted like a rainbow. `slider_color` changes that, here and for "All lights" in the pop-up. The icon and the single lights keep their own color.
 - **Color temperature** (at the bottom of the pop-up): unfold it for a slider from warm to cold white, for the lights that are on. It covers the whites that all lights of the room can show. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The handle shows the average of the lights that are white now. Rooms without such lights do not have it.
-- **Dynamic scene** (below the scenes in the pop-up): unfold it to let the active scene move through its colors, and to set the speed. Hue saves the speed in the scene, so it also changes in the Hue app. Moving and changing the speed start the scene again, which undoes changes to its lights. It is greyed out while no scene or one that is not dynamic is active. Rooms without dynamic scenes do not have it.
+- **Dynamic scene** (below the scenes in the pop-up): unfold it to let the active scene move through its colors, and to set the speed. Hue saves the speed in the scene, so it also changes in the Hue app. Moving and changing the speed start the scene again, which undoes changes to its lights. It is greyed out while no scene or one that is not dynamic is active, and so is the speed while the scene stands still. Rooms without dynamic scenes do not have it, and `hide_dynamic` removes it.
 - **Hiding a light or scene**: turn off **Visible** in its settings in Home Assistant, and it disappears from the pop-up. A hidden light still belongs to the room, so the room's switch and slider include it.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette. The menu on the tile says "Scenes" while none is active.
 - **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.
 
-The pop-up, the slider, the switch and the drop-down menu are Home Assistant's own elements. They are not an official interface for custom cards. If an update removes them, the card falls back to the light's details and to plain browser controls.
+The card is built from Home Assistant's own elements: the icon, the name, the slider, the switch, the drop-down menu, the features and the pop-up. That is why it looks and reacts like the tile card and follows your theme. They are not an official interface for custom cards, so an update of Home Assistant can require an update of this card.
 
 Every change is tested automatically in several versions of Home Assistant, see [tests](https://github.com/dfritsch86/hue-room-tile/tree/main/tests). The [changelog](https://github.com/dfritsch86/hue-room-tile/blob/main/CHANGELOG.md) lists what is new.
 

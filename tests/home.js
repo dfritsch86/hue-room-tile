@@ -25,6 +25,16 @@ const CARDS = [
   { entity: 'light.living_room', name: 'Lost scene', turn_on_scene: 'scene.gone' },
   { entity: 'light.living_room', name: 'Drop-down', scenes_style: 'dropdown' },
   { entity: 'light.upstairs', name: 'Long drop-down', scenes_style: 'dropdown' },
+  { entity: 'light.living_room', name: 'Content', state_content: ['active_scene', 'moving', 'brightness', 'hue_type', 'last_changed'] },
+  { entity: 'light.living_room', name: 'Hidden state', hide_state: true },
+  { entity: 'light.living_room', name: 'Start moving', start_dynamic: true, features: [{ type: 'custom:hue-room-scenes' }] },
+  { entity: 'light.living_room', name: 'No movement', hide_dynamic: true },
+  { entity: 'light.living_room', name: 'Icon actions',
+    icon_tap_action: { action: 'none' },
+    icon_hold_action: { action: 'perform-action', perform_action: 'scene.turn_on', target: { entity_id: 'scene.living_room_relax' } },
+    icon_double_tap_action: { action: 'perform-action', perform_action: 'light.turn_off', target: { entity_id: 'light.living_room' } } },
+  // Our features on Home Assistant's own tile.
+  { type: 'tile', entity: 'light.living_room', name: 'Native', features: [{ type: 'custom:hue-room-brightness' }, { type: 'custom:hue-room-scenes' }] },
 ].map((card) => ({ type: 'custom:hue-room-tile', ...card }));
 
 // Every form of the tile, each followed by Home Assistant's own tile with controls in the same places.
