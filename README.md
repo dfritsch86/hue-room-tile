@@ -41,6 +41,7 @@ entity: light.living_room
 | `name` | A text, or a combination of entity, device, area and floor name |
 | `icon` | An icon instead of the room's own |
 | `slider_position` | `inline` (default): next to the name. `bottom`: on its own line. `none`: no slider |
+| `slider_color` | `gradient` (default): the colors of all lights that are on. `state`: one color, that of the room. Or a color such as `teal` or `#8855ff` |
 | `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
 
 ### Position of the slider
@@ -68,7 +69,7 @@ entity: light.living_room
 
 - **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off.
 - **Name**: opens the pop-up (tile) or the light's details (pop-up).
-- **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. Its gradient has the colors of the lights that are on, sorted like a rainbow.
+- **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. By default, its gradient has the colors of the lights that are on, sorted like a rainbow. `slider_color` changes that, here and for "All lights" in the pop-up. The icon and the single lights keep their own color.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette.
 - **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.
 

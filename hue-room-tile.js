@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.4.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -58,6 +58,13 @@
     const start = gaps.indexOf(Math.max(...gaps));
     const stops = [...sorted.slice(start), ...sorted.slice(0, start)].map((c) => `rgb(${c.rgb.join(',')})`);
     return `linear-gradient(90deg${BLEND}, ${stops.join(', ')})`;
+  }
+
+  // A color of Home Assistant's color picker: one of the theme, or any CSS color.
+  function cssColor(value) {
+    const name = `--${value}-color`;
+    if (/^[a-z-]+$/.test(value) && getComputedStyle(document.body).getPropertyValue(name).trim()) return `var(${name})`;
+    return CSS.supports('color', value) ? value : undefined;
   }
 
   // New brightness (in %) for lights that are on, so that their average becomes `target` and
@@ -110,27 +117,39 @@
     en: { scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
       room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights',
       slider: 'Slider position', inline: 'Next to the name', bottom: 'Below the name',
-      none: 'No slider', position: 'Default: next to the name' },
+      none: 'No slider', position: 'Default: next to the name',
+      color: 'Slider color', gradient: 'Gradient',
+      state: 'State color: the color of the lights, as on Home Assistant tiles' },
     de: { scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
       room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen',
       slider: 'Position des Reglers', inline: 'Neben dem Namen', bottom: 'Unter dem Namen',
-      none: 'Kein Regler', position: 'Standard: neben dem Namen' },
+      none: 'Kein Regler', position: 'Standard: neben dem Namen',
+      color: 'Farbe des Reglers', gradient: 'Farbverlauf',
+      state: 'Zustandsfarbe: die Farbe der Lampen, wie bei den Kacheln von Home Assistant' },
     es: { scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
       room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces',
       slider: 'Posición del control deslizante', inline: 'Junto al nombre', bottom: 'Debajo del nombre',
-      none: 'Sin control deslizante', position: 'Por defecto: junto al nombre' },
+      none: 'Sin control deslizante', position: 'Por defecto: junto al nombre',
+      color: 'Color del control deslizante', gradient: 'Degradado',
+      state: 'Color del estado: el color de las luces, como en las tarjetas de Home Assistant' },
     fr: { scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
       room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes',
       slider: 'Position du curseur', inline: 'À côté du nom', bottom: 'Sous le nom',
-      none: 'Sans curseur', position: 'Par défaut : à côté du nom' },
+      none: 'Sans curseur', position: 'Par défaut : à côté du nom',
+      color: 'Couleur du curseur', gradient: 'Dégradé',
+      state: 'Couleur de l\'état : la couleur des lampes, comme sur les tuiles de Home Assistant' },
     it: { scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
       room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci',
       slider: 'Posizione del cursore', inline: 'Accanto al nome', bottom: 'Sotto il nome',
-      none: 'Nessun cursore', position: 'Predefinito: accanto al nome' },
+      none: 'Nessun cursore', position: 'Predefinito: accanto al nome',
+      color: 'Colore del cursore', gradient: 'Sfumatura',
+      state: 'Colore dello stato: il colore delle luci, come nei riquadri di Home Assistant' },
     nl: { scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
       room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen',
       slider: 'Positie van de schuifregelaar', inline: 'Naast de naam', bottom: 'Onder de naam',
-      none: 'Geen schuifregelaar', position: 'Standaard: naast de naam' },
+      none: 'Geen schuifregelaar', position: 'Standaard: naast de naam',
+      color: 'Kleur van de schuifregelaar', gradient: 'Kleurverloop',
+      state: 'Statuskleur: de kleur van de lampen, zoals op de tegels van Home Assistant' },
   };
   const textFor = (language) => TEXT[(language || 'en').split('-')[0]] || TEXT.en;
   // The editor form gets no data, but Home Assistant sets the page's language.
@@ -167,14 +186,19 @@
         { name: 'entity', required: true, selector: { entity: { filter } } },
         { name: 'name', selector: { entity_name: {} }, context: { entity: 'entity' } },
         { name: 'icon', selector: { icon: {} }, context: { icon_entity: 'entity' } },
+        { name: 'slider_color', selector: { ui_color: {
+          default_color: 'gradient',
+          include_state: true,
+          extra_options: [{ value: 'gradient', label: text.gradient, icon: 'mdi:gradient-horizontal' }],
+        } } },
         ...(tile ? [
           { name: 'slider_position', selector: { select: { mode: 'dropdown', options } } },
           { name: 'tap_action', selector: { ui_action: {} } },
         ] : []),
       ],
       // Undefined keeps Home Assistant's own, translated label.
-      computeLabel: (field) => ({ entity: text.room, slider_position: text.slider })[field.name],
-      computeHelper: (field) => ({ slider_position: text.position, tap_action: text.tap })[field.name],
+      computeLabel: (field) => ({ entity: text.room, slider_color: text.color, slider_position: text.slider })[field.name],
+      computeHelper: (field) => ({ slider_color: text.state, slider_position: text.position, tap_action: text.tap })[field.name],
     };
   }
 
@@ -223,7 +247,7 @@
     ha-card:not(.plain) .row.bottom { flex: 1; display: grid; grid-template: minmax(54px, 1fr) 42px / auto minmax(0, 1fr);
       gap: 0 10px; padding-bottom: 12px; --control: calc(100% - 4px); --thickness: 42px; }
     .row.bottom > :nth-child(3) { grid-column: 1 / -1; margin: 0 2px; }
-    ha-control-slider { --control-slider-color: var(--color); --control-slider-background: var(--color);
+    ha-control-slider { --control-slider-color: var(--hue-room-slider-color, var(--color)); --control-slider-background: var(--hue-room-slider-color, var(--color));
       --control-slider-background-opacity: .2; --control-slider-thickness: var(--thickness, 36px); --control-slider-border-radius: 12px; }
     /* Several colors: a gradient in the slider's background slot. It fits the filled part, whose
        width is the one the slider gives its own bar, with room for the handle. */
@@ -237,7 +261,7 @@
     .moving .paint div + div { transition: none; }
     ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
-    input { flex: none; margin: 0; accent-color: var(--color); }
+    input { flex: none; margin: 0; accent-color: var(--hue-room-slider-color, var(--color)); }
     input[type=range] { width: var(--control); }
     input[type=checkbox] { width: 22px; height: 22px; }
     h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--secondary-text-color); }
@@ -356,6 +380,8 @@
         const level = this.held !== undefined ? this.held : (v.on ? v.level : undefined);
         if (!this.moving) this.slider.value = level === undefined && this.slider.type === 'range' ? 1 : level;
         if (!this.moving) this._fillTo(level);
+        if (v.on && v.sliderColor) this.root.style.setProperty('--hue-room-slider-color', v.sliderColor);
+        else this.root.style.removeProperty('--hue-room-slider-color');
         const gradient = (v.on && v.gradient) || '';
         if (gradient !== this.gradient) {
           this.gradient = gradient;
@@ -477,6 +503,8 @@
     _fillRoom(row, room, name, icon) {
       const { group, lights, on, average } = room;
       const off = isGone(group) ? this._data.formatters.formatEntityState(group) : this._data.formatters.formatEntityState(group, 'off');
+      // "state" is the color of the lights, which the row has anyway.
+      const choice = this._config.slider_color || 'gradient';
       row.update({
         color: colorOf(on.length ? group : undefined),
         icon,
@@ -484,7 +512,8 @@
         gone: isGone(group),
         on: on.length > 0,
         level: average,
-        gradient: gradientOf(on),
+        gradient: choice === 'gradient' ? gradientOf(on) : '',
+        sliderColor: choice === 'gradient' || choice === 'state' ? undefined : cssColor(choice),
         percent: this._percent,
         state: on.length
           ? this._text.on.replace('{n}', on.length).replace('{m}', lights.length) + (average ? ` · ${this._percent(average)}` : '')
@@ -515,9 +544,9 @@
 
     connectedCallback() {
       if (this._dialog || !this.params) return;
-      const { entity, title, icon } = this.params;
+      const { entity, title, icon, slider_color } = this.params;
       const card = el('hue-room-lights');
-      card.setConfig({ entity, icon });
+      card.setConfig({ entity, icon, slider_color });
       this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
       this._dialog.append(card);
       this._dialog.addEventListener('closed', (ev) => {
@@ -594,6 +623,7 @@
             entity: this._config.entity,
             title: this._name(),
             icon: this._config.icon,
+            slider_color: this._config.slider_color,
           },
         },
         bubbles: true,
