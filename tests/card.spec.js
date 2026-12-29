@@ -289,17 +289,17 @@ test.describe('Pop-up', () => {
     await unfold(page);
     // All lights show a color: nothing to point at.
     await expect(white(page).locator('.slider-track-cursor')).toHaveCount(0);
-    expect(await white(page).evaluate((node) => [node.min, node.max])).toEqual([2000, 6535]);
+    // The whites that all of them can show.
+    expect(await white(page).evaluate((node) => [node.min, node.max])).toEqual([2200, 6500]);
     await drag(page, white(page), 0.75);
     await expect.poll(async () => (await home.whites('floor_lamp'))[0]).toBeGreaterThan(5000);
     const [floor, shelf, sofa, ceiling] = await home.whites('floor_lamp', 'shelf', 'sofa_lamp', 'ceiling_1');
     expect([shelf, sofa, ceiling]).toEqual([floor, floor, null]);
     expect(await home.levels('floor_lamp', 'shelf', 'ceiling_1')).toEqual({ floor_lamp: 80, shelf: 47, ceiling_1: 'off' });
     await expect(white(page).locator('.slider-track-cursor')).toBeVisible();
-    // Each light gets a white that it can show.
     await drag(page, white(page), 0.005);
-    await expect.poll(() => home.whites('sofa_lamp')).toEqual([2200]);
-    expect((await home.whites('floor_lamp'))[0]).toBeLessThan(2100);
+    await expect.poll(async () => (await home.whites('sofa_lamp'))[0]).toBeLessThan(2300);
+    expect(await home.whites('floor_lamp')).toEqual(await home.whites('sofa_lamp'));
     // Changed somewhere else.
     await page.waitForTimeout(2800);
     await home.call('light', 'turn_on', { entity_id: ['light.floor_lamp', 'light.shelf', 'light.sofa_lamp'], color_temp_kelvin: 4000 });

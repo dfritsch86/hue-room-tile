@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.0';
+  const VERSION = '0.8.1';
 
   // ---------------------------------------------------------------- helpers
 
@@ -126,12 +126,12 @@
     const on = lights.filter(isOn);
     const dimmed = on.filter((st) => isDimmable(st) && st.attributes.brightness);
     const average = dimmed.length ? Math.round(dimmed.reduce((sum, st) => sum + pct(st), 0) / dimmed.length) : 0;
-    // The range of whites comes from the lights, because Hue reports a far wider one for some rooms.
+    // The whites that all lights can show. The room itself has the range of the light with the widest
+    // one, and some lights go from 1000 to 20000 K, far beyond the usual whites.
     const whites = lights.filter((st) => hasWhites(st) && !isGone(st));
-    const range = whites.length && [
-      Math.min(...whites.map((st) => st.attributes.min_color_temp_kelvin || 2000)),
-      Math.max(...whites.map((st) => st.attributes.max_color_temp_kelvin || 6535)),
-    ];
+    const warmest = Math.max(...whites.map((st) => st.attributes.min_color_temp_kelvin || 2000));
+    const coldest = Math.min(...whites.map((st) => st.attributes.max_color_temp_kelvin || 6535));
+    const range = whites.length && warmest < coldest ? [warmest, coldest] : undefined;
     const kelvins = whites.filter((st) => isOn(st) && st.attributes.color_temp_kelvin).map((st) => st.attributes.color_temp_kelvin);
     const kelvin = kelvins.length ? Math.round(kelvins.reduce((sum, k) => sum + k, 0) / kelvins.length) : undefined;
     return { group, lights, listed, scenes, on, dimmed, average, whites, range, kelvin, select: select && select.entity_id };
@@ -678,18 +678,11 @@
       for (const [level, ids] of byLevel) this._call('light', 'turn_on', { entity_id: ids, brightness_pct: level });
     }
 
-    // Like the brightness: only lights that are on, or the whole room if none is. Each light gets
-    // a white that it can show.
+    // Like the brightness: only lights that are on, or the whole room if none is.
     _setRoomWhite(kelvin) {
       const { whites } = this._room;
       const lit = whites.filter(isOn);
-      const byWhite = new Map();
-      for (const st of lit.length ? lit : whites) {
-        const { min_color_temp_kelvin: min = kelvin, max_color_temp_kelvin: max = kelvin } = st.attributes;
-        const own = clamp(kelvin, min, max);
-        byWhite.set(own, [...(byWhite.get(own) || []), st.entity_id]);
-      }
-      for (const [own, ids] of byWhite) this._call('light', 'turn_on', { entity_id: ids, color_temp_kelvin: own });
+      this._call('light', 'turn_on', { entity_id: (lit.length ? lit : whites).map((st) => st.entity_id), color_temp_kelvin: kelvin });
     }
 
     _roomRow(onInfo, slider = true, more) {

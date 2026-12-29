@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 (2026-12-29)
+
+**Better**
+- The **Color temperature** slider covers only the whites that all lights of the room can show. Before, a single light with a very wide range squeezed the usual whites into a small part of the slider.
+
 ## 0.8.0 (2026-12-29)
 
 **New**

@@ -2,7 +2,7 @@
 
 Control a Philips Hue room from one small tile that looks like it belongs to Home Assistant. Switch the room on or off, dim it, and tap its name for a pop-up with the scenes and every light. Pick the room and you are done: its lights and scenes come from Hue.
 
-<img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/demo.gif" width="309" alt="Dimming a room with the tile, opening the pop-up, starting a scene, and opening a light and going back">
+<img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/demo.gif" width="309" alt="Dimming a room with the tile, opening the pop-up, starting a scene, dimming a light in its details, and making the room warmer and colder white">
 
 | Light | Dark |
 | --- | --- |
@@ -101,7 +101,7 @@ entity: light.living_room
 - **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off. With `turn_on_scene`, it starts that scene instead, and only the lights of the scene come on.
 - **Name**: opens the pop-up (tile) or the light's details (pop-up). The arrow in the details goes back to the room. Swiping down or the back button closes everything.
 - **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. By default, its gradient has the colors of the lights that are on, sorted like a rainbow. `slider_color` changes that, here and for "All lights" in the pop-up. The icon and the single lights keep their own color.
-- **Color temperature** (at the bottom of the pop-up): unfold it for a slider from warm to cold white, for the lights that are on. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The handle shows the average of the lights that are white now. Rooms without such lights do not have it.
+- **Color temperature** (at the bottom of the pop-up): unfold it for a slider from warm to cold white, for the lights that are on. It covers the whites that all lights of the room can show. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The handle shows the average of the lights that are white now. Rooms without such lights do not have it.
 - **Hiding a light or scene**: turn off **Visible** in its settings in Home Assistant, and it disappears from the pop-up. A hidden light still belongs to the room, so the room's switch and slider include it.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette. The menu on the tile says "Scenes" while none is active.
 - **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.

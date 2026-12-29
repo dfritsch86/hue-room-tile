@@ -91,7 +91,7 @@ class PretendGroup(Base):
         self._attr_icon = self.room.get("icon")
         if any("whites" in light for light in self.room["lights"].values()):
             self._attr_supported_color_modes = {ColorMode.RGB, ColorMode.COLOR_TEMP}
-            # As wide as Hue reports it for some rooms.
+            # That of the light with the widest range.
             self._attr_min_color_temp_kelvin, self._attr_max_color_temp_kelvin = 1000, 20000
 
     @property

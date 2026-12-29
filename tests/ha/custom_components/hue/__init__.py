@@ -27,7 +27,7 @@ ROOMS = {
         "icon": "mdi:sofa",
         "active": "Sunset",
         "lights": {
-            "ceiling_1": light("Ceiling 1", whites=(2000, 6535)),
+            "ceiling_1": light("Ceiling 1", whites=(1000, 20000)),
             "ceiling_2": light("Ceiling 2", whites=(2000, 6535)),
             "floor_lamp": light("Floor lamp", True, 80, ORANGE, whites=(2000, 6535)),
             "shelf": light("Shelf", True, 47, PURPLE, whites=(2000, 6535)),

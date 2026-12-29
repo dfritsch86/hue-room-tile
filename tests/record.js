@@ -5,7 +5,7 @@ const path = require('path');
 const home = require('./home.js');
 
 const WIDTH = 412;
-const HEIGHT = 680;
+const HEIGHT = 780;
 const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output'), 'frames');
 
 (async () => {
@@ -97,10 +97,25 @@ const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output
   await page.waitForTimeout(1100);
   await drag(row('All lights').locator('ha-control-slider'), 0.3, 0.7);
   await page.waitForTimeout(700);
+  // The details of a light, with Home Assistant's own controls.
   await tap(row('Shelf').locator('.info'), 0.3);
-  await raise(1500);
+  const details = page.locator('hue-room-dialog ha-more-info-info ha-control-slider').first();
+  await details.waitFor();
+  await raise(1000);
+  const box = await details.boundingBox();
+  await glide(box.x + box.width / 2, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await glide(box.x + box.width / 2, box.y + box.height * 0.65, 800);
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(900);
   await tap(page.locator('hue-room-dialog ha-adaptive-dialog > ha-icon-button-prev:visible'));
-  await raise(900);
+  await raise(700);
+  // Warmer and colder.
+  await tap(room.locator('.fold').getByText('Color temperature'), 0.5);
+  await page.waitForTimeout(800);
+  await drag(room.locator('.whites'), 0.5, 0.95, 0.15);
+  await page.waitForTimeout(1000);
   await tap(room.locator('.scene', { hasText: 'Sunset' }).locator('.dot'));
   await page.waitForTimeout(1000);
   await tap(page.locator('hue-room-dialog ha-icon-button[data-dialog=close]').first());
