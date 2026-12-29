@@ -88,6 +88,19 @@
     return { group, lights, scenes, on, dimmed, average, select: select && select.entity_id };
   }
 
+  // The room selection of the card editor: only Hue rooms and zones. A selector can't filter by
+  // attribute and the form gets no hass, so list them from the page's own.
+  function roomField() {
+    const app = document.querySelector('home-assistant');
+    const states = app && app.hass ? Object.values(app.hass.states) : [];
+    const rooms = states.filter((st) => st.entity_id.startsWith('light.') && st.attributes.is_hue_group).map((st) => st.entity_id);
+    const filter = { domain: 'light', integration: 'hue' };
+    return { name: 'entity', required: true, selector: { entity: rooms.length ? { include_entities: rooms } : { filter } } };
+  }
+
+  // Undefined keeps Home Assistant's own, translated label.
+  const roomLabel = (field) => (field.name === 'entity' ? 'Hue room or zone' : undefined);
+
   // The slider and the switch are Home Assistant's own elements. It loads them on demand, so
   // ask for the tile features that use them.
   let controls;
@@ -352,13 +365,15 @@
     static getConfigForm() {
       return {
         schema: [
-          { name: 'entity', required: true, selector: { entity: { filter: { domain: 'light', integration: 'hue' } } } },
+          roomField(),
           { type: 'grid', name: '', schema: [
             { name: 'name', selector: { text: {} } },
             { name: 'icon', selector: { icon: {} } },
           ] },
           { name: 'tap_action', selector: { ui_action: {} } },
         ],
+        computeLabel: roomLabel,
+        computeHelper: (field) => (field.name === 'tap_action' ? 'Default: opens the pop-up with scenes and lights' : undefined),
       };
     }
 
@@ -408,12 +423,13 @@
     static getConfigForm() {
       return {
         schema: [
-          { name: 'entity', required: true, selector: { entity: { filter: { domain: 'light', integration: 'hue' } } } },
+          roomField(),
           { type: 'grid', name: '', schema: [
             { name: 'name', selector: { text: {} } },
             { name: 'icon', selector: { icon: {} } },
           ] },
         ],
+        computeLabel: roomLabel,
       };
     }
 
@@ -490,7 +506,18 @@
   for (const [type, cls, name, description] of cards) {
     if (customElements.get(type)) continue;
     customElements.define(type, cls);
-    window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/dfritsch86/hue-room-tile' });
+    window.customCards.push({
+      type,
+      name,
+      description,
+      preview: true,
+      documentationURL: 'https://github.com/dfritsch86/hue-room-tile',
+      // Suggested when a Hue room or zone is picked in "Add to dashboard".
+      getEntitySuggestion: (hass, entity) => {
+        const st = hass.states[entity];
+        return st && st.attributes.is_hue_group ? { config: { type: `custom:${type}`, entity } } : null;
+      },
+    });
   }
   console.info(`%c HUE-ROOM-TILE %c ${VERSION} `, 'color:#fff;background:#f59e0b', 'color:#f59e0b');
 })();
