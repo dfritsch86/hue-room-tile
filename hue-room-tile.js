@@ -142,6 +142,12 @@
     .error { padding: 16px; color: var(--error-color); }
   `;
 
+  // On a phone always the full height, like Home Assistant's own light details.
+  const DIALOG_STYLE = `
+    ha-adaptive-dialog { --ha-bottom-sheet-height: calc(100dvh - max(var(--safe-area-inset-top), 48px));
+      --ha-bottom-sheet-max-height: var(--ha-bottom-sheet-height); }
+  `;
+
   // ---------------------------------------------------------------- one row
 
   // Icon button, name with state, and a slider or a switch. The elements stay in place and only
@@ -304,6 +310,44 @@
     }
   }
 
+  // The big card in Home Assistant's own dialog, the one that also shows the details of an
+  // entity. Home Assistant opens it (see _openLights), keeps `hass` current and closes it with
+  // the back button.
+  class HueRoomDialog extends HTMLElement {
+    set hass(hass) {
+      this._hass = hass;
+      if (this._card) this._card.hass = hass;
+    }
+
+    showDialog({ entity, title, icon }) {
+      if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+      this._card = el('hue-room-lights');
+      this._card.setConfig({ entity, icon });
+      this._card.hass = this._hass;
+      const dialog = this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
+      dialog.append(this._card);
+      dialog.addEventListener('closed', (ev) => {
+        if (ev.target !== dialog) return;
+        dialog.remove();
+        if (this._dialog !== dialog) return;
+        this._dialog = this._card = undefined;
+        this.dispatchEvent(new CustomEvent('dialog-closed', { detail: { dialog: this.localName }, bubbles: true, composed: true }));
+      });
+      this.shadowRoot.replaceChildren(el('style', '', { textContent: DIALOG_STYLE }), dialog);
+      dialog.open = true;
+    }
+
+    // card-mod calls these on every dialog, because Home Assistant's own ones have them.
+    requestUpdate() {}
+
+    get updateComplete() { return Promise.resolve(true); }
+
+    closeDialog() {
+      if (this._dialog) this._dialog.open = false;
+      return true;
+    }
+  }
+
   class HueRoomTile extends HueRoomBase {
     static getConfigForm() {
       return {
@@ -313,7 +357,7 @@
             { name: 'name', selector: { text: {} } },
             { name: 'icon', selector: { icon: {} } },
           ] },
-          { name: 'tap_action', selector: { ui_action: { default_action: 'more-info' } } },
+          { name: 'tap_action', selector: { ui_action: {} } },
         ],
       };
     }
@@ -324,10 +368,35 @@
 
     _build(card) {
       this._row = this._roomRow(() => {
-        const config = { entity: this._config.entity, tap_action: this._config.tap_action || { action: 'more-info' } };
-        this.dispatchEvent(new CustomEvent('hass-action', { detail: { config, action: 'tap' }, bubbles: true, composed: true }));
+        const { entity, tap_action } = this._config;
+        if (!tap_action) {
+          this._openLights();
+          return;
+        }
+        this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity, tap_action }, action: 'tap' }, bubbles: true, composed: true }));
       });
       card.append(this._row.root);
+    }
+
+    _openLights() {
+      // Not an official part of Home Assistant: without it, show the room's own details.
+      if (!customElements.get('ha-adaptive-dialog')) {
+        this._moreInfo(this._config.entity);
+        return;
+      }
+      this.dispatchEvent(new CustomEvent('show-dialog', {
+        detail: {
+          dialogTag: 'hue-room-dialog',
+          dialogImport: () => customElements.whenDefined('hue-room-dialog'),
+          dialogParams: {
+            entity: this._config.entity,
+            title: this._config.name || nameOf(this._room.group),
+            icon: this._config.icon,
+          },
+        },
+        bubbles: true,
+        composed: true,
+      }));
     }
 
     _fill(room) {
@@ -411,8 +480,10 @@
     }
   }
 
+  if (!customElements.get('hue-room-dialog')) customElements.define('hue-room-dialog', HueRoomDialog);
+
   const cards = [
-    ['hue-room-tile', HueRoomTile, 'Hue Room Tile', 'A Hue room in one row: on/off, brightness and a tap action.'],
+    ['hue-room-tile', HueRoomTile, 'Hue Room Tile', 'A Hue room in one row: on/off, brightness, and a pop-up with its scenes and lights.'],
     ['hue-room-lights', HueRoomLights, 'Hue Room Lights', 'A whole Hue room: brightness, scenes and every light. Made for a pop-up.'],
   ];
   window.customCards = window.customCards || [];
