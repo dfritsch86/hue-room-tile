@@ -7,6 +7,8 @@ module.exports = {
   globalSetup: require.resolve('./setup.js'),
   // All tests share the same lights.
   workers: 1,
+  // Lets --shard split the tests, each part with a Home Assistant of its own.
+  fullyParallel: true,
   timeout: 60000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',

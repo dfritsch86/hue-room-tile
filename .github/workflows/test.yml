@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   card:
-    name: Home Assistant ${{ matrix.version }}
+    name: Home Assistant ${{ matrix.version }}, part ${{ matrix.part }}
+    # A release runs these tests itself, for its tag.
+    if: github.ref_type == 'tag' || !contains(github.event.head_commit.message, ', release ')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -24,6 +26,8 @@ jobs:
       matrix:
         # The oldest supported version, the current one and the next one.
         version: ['2026.8', stable, beta]
+        # Side by side, each with its own Home Assistant. Together they are all tests.
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,12 +37,12 @@ jobs:
         working-directory: tests
         run: npm install --no-audit --no-fund && npx playwright install --with-deps --no-shell chromium
       - name: Test
-        run: tests/run.sh ${{ matrix.version }}
+        run: tests/run.sh ${{ matrix.version }} --shard=${{ matrix.part }}/3
       - name: Keep the pictures of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: failed-${{ matrix.version }}
+          name: failed-${{ matrix.version }}-${{ matrix.part }}
           path: |
             tests/output/results
             tests/output/home-assistant.log
