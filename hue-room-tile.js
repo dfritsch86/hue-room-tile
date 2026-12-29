@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -264,9 +264,10 @@
       flex-direction: column; justify-content: center;
       touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     /* As on Home Assistant's own tile, all of it reacts, except for the icon and the slider. */
-    ha-card:not(.plain) { position: relative; }
-    ha-card:not(.plain) .info::after { content: ''; position: absolute; inset: 0; }
-    ha-card:not(.plain) :is(.icon, ha-control-slider, input) { position: relative; z-index: 1; }
+    ha-card:not(.plain), .plain .row { position: relative; }
+    .info::after { content: ''; position: absolute; inset: 0; }
+    .icon, ha-control-slider, ha-control-switch, input { position: relative; z-index: 1; }
+    .plain ha-ripple { inset: -4px -8px; }
     ha-ripple { --ha-ripple-color: var(--color); --ha-ripple-hover-opacity: .04; --ha-ripple-pressed-opacity: .12;
       border-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg)); }
     .info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary-text-color); }
@@ -338,7 +339,8 @@
       this.icon.append(this.haIcon = el('ha-icon'));
       this.info = el('button', 'info', { type: 'button' });
       listenForPresses(this.info, { onTap: onInfo, onHold, onDouble });
-      this.info.append(this.name = el('span', 'name'), this.state = el('span', 'state'));
+      // The ripple is Home Assistant's own effect while a tile is pressed.
+      this.info.append(this.name = el('span', 'name'), this.state = el('span', 'state'), el('ha-ripple'));
       this.root.append(this.icon, this.info);
       if (onLevel) {
         this.slider = el('ha-control-slider', '', { min: 1, max: 100, step: 1, unit: '%' });
@@ -768,8 +770,6 @@
       this._row = this._roomRow(run('tap') || (() => this._openLights()), this._position !== 'none',
         { onHold: run('hold'), onDouble: run('double_tap') });
       this._row.root.classList.add(this._position);
-      // Home Assistant's own effect while a tile is pressed, over the whole tile.
-      this._row.info.append(el('ha-ripple'));
       card.append(this._row.root);
     }
 

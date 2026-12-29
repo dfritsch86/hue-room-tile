@@ -84,7 +84,7 @@ entity: light.living_room
 ## How it behaves
 
 - **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off.
-- **Name**: opens the pop-up (tile) or the light's details (pop-up). From the details, the arrow goes back to the room, and swiping down closes everything.
+- **Name**: opens the pop-up (tile) or the light's details (pop-up). The arrow in the details goes back to the room. Swiping down or the back button closes everything.
 - **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. By default, its gradient has the colors of the lights that are on, sorted like a rainbow. `slider_color` changes that, here and for "All lights" in the pop-up. The icon and the single lights keep their own color.
 - **Hiding a light or scene**: turn off **Visible** in its settings in Home Assistant, and it disappears from the pop-up. A hidden light still belongs to the room, so the room's switch and slider include it.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette.

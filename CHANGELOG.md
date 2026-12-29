@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 (2026-12-29)
+
+**New**
+- The tile and the lights in the pop-up are colored while you press them, like Home Assistant's own tiles. The whole tile now opens the pop-up, not only its name.
+
+**Better**
+- The details of a light open in the same window as the room, and so does the history of the light. The arrow goes back to the room.
+- Hold and double tap use the same press handling as Home Assistant's own cards, with the same circle while you hold.
+
+**Changed**
+- In the details of a light, the back button of the phone or browser now closes the whole pop-up, as in Home Assistant's own light groups.
+- The menu with the three dots is gone from the details of a light. The settings of the light are still there.
+
 ## 0.5.0 (2026-12-29)
 
 **New**

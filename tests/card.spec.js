@@ -215,6 +215,24 @@ test.describe('Pop-up', () => {
       .toEqual({ floor_lamp: 25, shelf: 40, sofa_lamp: 15, window_plug: 'off' });
   });
 
+  test('a light is colored while it is pressed, but not from its switch', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    const press = row(page, 'Window plug').locator('ha-ripple .surface');
+    const box = await row(page, 'Window plug').boundingBox();
+    await page.mouse.move(box.x + 80, box.y + 20);
+    await page.mouse.down();
+    await expect(press).toHaveClass(/pressed/);
+    await page.mouse.move(box.x + 80, box.y - 200);
+    await page.mouse.up();
+    const plug = await row(page, 'Window plug').locator('ha-control-switch').boundingBox();
+    await page.mouse.move(plug.x + 20, plug.y + 10);
+    await page.mouse.down();
+    await page.waitForTimeout(300);
+    await expect(press).not.toHaveClass(/pressed/);
+    await page.mouse.up();
+  });
+
   test('controls single lights', async ({ page }) => {
     await open(page);
     await openRoom(page);

@@ -99,7 +99,7 @@ const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output
   await page.waitForTimeout(700);
   await tap(row('Shelf').locator('.info'), 0.3);
   await raise(1500);
-  await tap(page.locator('ha-more-info-dialog ha-adaptive-dialog > ha-icon-button-prev:visible'));
+  await tap(page.locator('hue-room-dialog ha-adaptive-dialog > ha-icon-button-prev:visible'));
   await raise(900);
   await tap(room.locator('.scene', { hasText: 'Sunset' }).locator('.dot'));
   await page.waitForTimeout(1000);
