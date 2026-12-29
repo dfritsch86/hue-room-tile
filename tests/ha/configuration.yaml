@@ -1,0 +1,8 @@
+# A Home Assistant for the tests only, with the pretend Hue lights of custom_components/hue.
+homeassistant:
+  name: Test home
+  country: US
+frontend:
+history:
+logger:
+  default: warning

@@ -1,0 +1,11 @@
+{
+  "domain": "hue",
+  "name": "Pretend Hue",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/dfritsch86/hue-room-tile",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "1.0.0"
+}

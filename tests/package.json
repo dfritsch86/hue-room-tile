@@ -1,0 +1,7 @@
+{
+  "name": "hue-room-tile-tests",
+  "private": true,
+  "description": "Tests of the card in a real Home Assistant. The card itself needs none of this.",
+  "scripts": { "test": "./run.sh" },
+  "dependencies": { "playwright": "^1.66.0" }
+}

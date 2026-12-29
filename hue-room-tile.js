@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.5.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -85,10 +85,13 @@
   function readRoom({ states, entities }, entityId) {
     const group = states[entityId];
     if (!group) return { error: `Entity not found: ${entityId}` };
-    if (!group.attributes.is_hue_group) return { error: `${entityId} is not a Hue room or zone` };
+    // Without the bridge, only the state is left.
+    if (!group.attributes.is_hue_group && !isGone(group)) return { error: `${entityId} is not a Hue room or zone` };
     const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true });
     const lights = [...(group.attributes.entity_id || [])].map((id) => states[id]).filter(Boolean).sort(byName);
     const device = entities[entityId] && entities[entityId].device_id;
+    // Hidden lights still belong to the room, but do not get a row of their own.
+    const listed = lights.filter((st) => !(entities[st.entity_id] || {}).hidden);
     const own = device
       ? Object.values(entities).filter((e) => e.device_id === device && !e.hidden && states[e.entity_id])
       : [];
@@ -109,7 +112,7 @@
     const on = lights.filter(isOn);
     const dimmed = on.filter((st) => isDimmable(st) && st.attributes.brightness);
     const average = dimmed.length ? Math.round(dimmed.reduce((sum, st) => sum + pct(st), 0) / dimmed.length) : 0;
-    return { group, lights, scenes, on, dimmed, average, select: select && select.entity_id };
+    return { group, lights, listed, scenes, on, dimmed, average, select: select && select.entity_id };
   }
 
   // The few words Home Assistant has no translation for. Everything else comes from it.
@@ -194,12 +197,74 @@
         ...(tile ? [
           { name: 'slider_position', selector: { select: { mode: 'dropdown', options } } },
           { name: 'tap_action', selector: { ui_action: {} } },
+          { name: '', type: 'optional_actions', flatten: true, schema: ['hold_action', 'double_tap_action']
+            .map((name) => ({ name, selector: { ui_action: { default_action: 'none' } } })) },
         ] : []),
       ],
       // Undefined keeps Home Assistant's own, translated label.
       computeLabel: (field) => ({ entity: text.room, slider_color: text.color, slider_position: text.slider })[field.name],
       computeHelper: (field) => ({ slider_color: text.state, slider_position: text.position, tap_action: text.tap })[field.name],
     };
+  }
+
+  // A tap, a hold and a double tap, with the times of Home Assistant's own cards. Without
+  // `onHold` or `onDouble`, those count as normal taps.
+  const HOLD_TIME = 500;
+  const DOUBLE_TAP_TIME = 250;
+  function listenForPresses(button, { onTap, onHold, onDouble }) {
+    let holdTimer;
+    let tapTimer;
+    let start;
+    let held = false;
+    let swallow = false;
+    const stop = () => {
+      clearTimeout(holdTimer);
+      start = undefined;
+      held = false;
+      button.classList.remove('held');
+    };
+    if (onHold) {
+      button.addEventListener('pointerdown', (ev) => {
+        stop();
+        swallow = false;
+        if (!ev.isPrimary || ev.button) return;
+        start = [ev.clientX, ev.clientY];
+        holdTimer = setTimeout(() => {
+          held = true;
+          button.classList.add('held');
+          button.dispatchEvent(new CustomEvent('haptic', { detail: 'medium', bubbles: true, composed: true }));
+        }, HOLD_TIME);
+      });
+      button.addEventListener('pointermove', (ev) => {
+        if (start && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) > 10) stop();
+      });
+      for (const type of ['pointercancel', 'pointerleave']) button.addEventListener(type, stop);
+      button.addEventListener('pointerup', () => {
+        const run = held;
+        stop();
+        if (!run) return;
+        // The browser may still send the click of this press.
+        swallow = true;
+        onHold();
+      });
+      button.addEventListener('touchend', (ev) => { if (swallow && ev.cancelable) ev.preventDefault(); });
+      button.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    }
+    button.addEventListener('click', () => {
+      if (swallow) {
+        swallow = false;
+        return;
+      }
+      if (!onDouble) {
+        onTap();
+      } else if (tapTimer) {
+        clearTimeout(tapTimer);
+        tapTimer = undefined;
+        onDouble();
+      } else {
+        tapTimer = setTimeout(() => { tapTimer = undefined; onTap(); }, DOUBLE_TAP_TIME);
+      }
+    });
   }
 
   // The slider and the switch are Home Assistant's own elements. It loads them on demand, so
@@ -238,7 +303,9 @@
     .icon::after { content: ''; position: absolute; inset: -6px; }
     .icon:active:not(:disabled), .scene:active:not(:disabled) .dot { transform: scale(1.12); }
     .info { flex: 1; min-width: 0; min-height: 42px; text-align: start; border-radius: 8px; display: flex;
-      flex-direction: column; justify-content: center; }
+      flex-direction: column; justify-content: center;
+      touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: opacity .18s ease-in-out; }
+    .info.held { opacity: .5; }
     .info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary-text-color); }
     .name { font-size: 14px; font-weight: 500; line-height: 1.6; letter-spacing: .1px; }
     .state { font-size: 12px; line-height: 1.2; letter-spacing: .4px; }
@@ -299,11 +366,12 @@
   // Icon button, name with state, and a slider or a switch. The elements stay in place and only
   // their values change, so an update never interrupts a finger on the slider.
   class Row {
-    constructor({ onIcon, onInfo, onLevel, onSwitch }) {
+    constructor({ onIcon, onInfo, onHold, onDouble, onLevel, onSwitch }) {
       this.root = el('div', 'row');
       this.icon = el('button', 'icon', { type: 'button', onclick: onIcon });
       this.icon.append(this.haIcon = el('ha-icon'));
-      this.info = el('button', 'info', { type: 'button', onclick: onInfo });
+      this.info = el('button', 'info', { type: 'button' });
+      listenForPresses(this.info, { onTap: onInfo, onHold, onDouble });
       this.info.append(this.name = el('span', 'name'), this.state = el('span', 'state'));
       this.root.append(this.icon, this.info);
       if (onLevel) {
@@ -496,7 +564,7 @@
       this._watch = room.error ? [this._config.entity]
         : [this._config.entity, room.select, ...room.lights.map((l) => l.entity_id), ...room.scenes.map((s) => s.id)].filter(Boolean);
       loadControls(this._config.entity);
-      const shape = room.error || JSON.stringify([language, room.lights.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id)]);
+      const shape = room.error || JSON.stringify([language, room.listed.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id)]);
       if (shape !== this._shape) {
         this._shape = shape;
         if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -537,8 +605,9 @@
       for (const [level, ids] of byLevel) this._call('light', 'turn_on', { entity_id: ids, brightness_pct: level });
     }
 
-    _roomRow(onInfo, slider = true) {
+    _roomRow(onInfo, slider = true, more) {
       return new Row({
+        ...more,
         onIcon: () => this._switch(this._room.group.entity_id, !this._room.on.length),
         onInfo,
         onLevel: slider && ((value) => this._setRoomLevel(value)),
@@ -727,14 +796,15 @@
     }
 
     _build(card) {
-      this._row = this._roomRow(() => {
-        const { entity, tap_action } = this._config;
-        if (!tap_action) {
-          this._openLights();
-          return;
-        }
-        this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity, tap_action }, action: 'tap' }, bubbles: true, composed: true }));
-      }, this._position !== 'none');
+      // Home Assistant runs the actions. Undefined if the action is not set.
+      const run = (action) => {
+        const config = this._config[`${action}_action`];
+        if (!config || (action !== 'tap' && config.action === 'none')) return undefined;
+        const detail = { config: { entity: this._config.entity, [`${action}_action`]: config }, action };
+        return () => this.dispatchEvent(new CustomEvent('hass-action', { detail, bubbles: true, composed: true }));
+      };
+      this._row = this._roomRow(run('tap') || (() => this._openLights()), this._position !== 'none',
+        { onHold: run('hold'), onDouble: run('double_tap') });
       this._row.root.classList.add(this._position);
       card.append(this._row.root);
     }
@@ -769,7 +839,7 @@
   class HueRoomLights extends HueRoomBase {
     static getConfigForm() { return configForm(); }
 
-    getCardSize() { return this._room && !this._room.error ? 4 + this._room.lights.length : 6; }
+    getCardSize() { return this._room && !this._room.error ? 4 + this._room.listed.length : 6; }
 
     getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
@@ -791,7 +861,7 @@
         this._sceneBox.append(...this._scenes.map((s) => s.button));
         card.append(el('h3', '', { textContent: this._text.scenes }), this._sceneBox);
       }
-      this._lights = room.lights.map((l) => {
+      this._lights = room.listed.map((l) => {
         const id = l.entity_id;
         return new Row({
           onIcon: () => this._switch(id, !isOn(this._data.states[id])),
@@ -801,7 +871,9 @@
             : { onSwitch: (on) => this._switch(id, on) }),
         });
       });
-      card.append(el('h3', '', { textContent: this._text.lights }), ...this._lights.map((r) => r.root));
+      if (this._lights.length) {
+        card.append(el('h3', '', { textContent: this._text.lights }), ...this._lights.map((r) => r.root));
+      }
     }
 
     _fill(room) {
@@ -815,7 +887,7 @@
         icon.icon = s.icon;
         label.textContent = s.name;
       });
-      room.lights.forEach((l, i) => {
+      room.listed.forEach((l, i) => {
         const dim = isDimmable(l);
         const reg = this._data.entities[l.entity_id] || {};
         const level = isOn(l) && dim && l.attributes.brightness ? pct(l) : undefined;

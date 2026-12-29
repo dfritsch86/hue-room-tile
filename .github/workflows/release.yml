@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 creates a release with the card attached.
+# Pushing a tag such as v0.1.0 creates a release with the card attached, if the tests pass.
+# Its text is the part of CHANGELOG.md about that version.
 on:
   push:
     tags: ['v*']
@@ -9,13 +10,26 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   release:
+    needs: test
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check that the card has the version of the tag
-        run: grep -qF "const VERSION = '${GITHUB_REF_NAME#v}';" hue-room-tile.js
+      - name: Check that the card and the changelog have the version of the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qF "const VERSION = '$version';" hue-room-tile.js
+          sh .github/notes.sh "$version" | grep -q .
       - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" hue-room-tile.js --verify-tag --generate-notes
+        run: sh .github/notes.sh "${GITHUB_REF_NAME#v}" | gh release create "$GITHUB_REF_NAME" hue-room-tile.js --verify-tag --title "$GITHUB_REF_NAME" --notes-file -
+      - name: Bring the text of older releases up to date
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+            notes="$(sh .github/notes.sh "${tag#v}")"
+            if [ -n "$notes" ]; then gh release edit "$tag" --notes "$notes" < /dev/null; fi
+          done

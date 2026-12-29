@@ -1,0 +1,355 @@
+const { test: base, expect } = require('playwright/test');
+const home = require('./home.js');
+
+// Each test starts with the same lights, in the size of a phone, and must not cause a page error.
+const test = base.extend({
+  viewport: { width: 412, height: 860 },
+  hasTouch: true,
+  storageState: async ({}, use) => use(home.login().page),
+  page: async ({ page }, use) => {
+    const errors = [];
+    page.on('pageerror', (error) => { if (/hue-room/.test(error.stack)) errors.push(error.stack); });
+    await home.reset();
+    await use(page);
+    expect(errors).toEqual([]);
+  },
+});
+
+const open = async (page, view = 'one') => {
+  await page.goto(`${home.URL}/test-rooms/${view}`);
+  await expect(page.locator('hue-room-tile, hue-room-lights').first()).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('ha-control-slider .slider').first()).toBeVisible({ timeout: 15000 });
+  // Until nothing on the page moves any more.
+  await page.waitForTimeout(800);
+};
+const tile = (page, index = 0) => page.locator('hue-room-tile').nth(index);
+const popup = (page) => page.locator('hue-room-dialog hue-room-lights');
+const details = (page) => page.locator('ha-more-info-dialog ha-adaptive-dialog');
+const row = (page, name) => popup(page).locator('.row').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
+const openRoom = async (page, index = 0) => {
+  await tile(page, index).locator('.info').click();
+  await expect(popup(page).locator('.row').first()).toBeVisible();
+  // Until the pop-up has stopped moving.
+  await page.waitForTimeout(600);
+};
+const openLight = async (page, name) => {
+  await row(page, name).locator('.info').click();
+  await expect(details(page).locator('> ha-icon-button-prev')).toBeVisible();
+  await expect(popup(page)).toBeHidden();
+};
+const drag = async (page, slider, to, before = async () => {}) => {
+  const box = await slider.boundingBox();
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * to, y, { steps: 8 });
+  await before();
+  await page.mouse.up();
+};
+
+test.describe('Tile', () => {
+  test('shows the room', async ({ page }) => {
+    await open(page);
+    await expect(tile(page).locator('.name')).toHaveText('Living room');
+    await expect(tile(page).locator('.state')).toHaveText('4 of 6 on · 62%');
+    await expect(tile(page).locator('ha-control-slider')).toBeVisible();
+    await expect(tile(page).locator('.row')).toHaveClass(/gradient/);
+  });
+
+  test('switches the room off and on', async ({ page }) => {
+    await open(page);
+    await tile(page).locator('.icon').click();
+    await expect(tile(page).locator('.state')).toHaveText('Off');
+    expect(await home.levels('floor_lamp', 'window_plug')).toEqual({ floor_lamp: 'off', window_plug: 'off' });
+    await tile(page).locator('.icon').click();
+    await expect(tile(page).locator('.state')).toHaveText(/^6 of 6 on/);
+  });
+
+  test('dims only the lights that are on, in proportion', async ({ page }) => {
+    await open(page);
+    await drag(page, tile(page).locator('ha-control-slider'), 0.31, async () => {
+      await expect(tile(page).locator('.bubble')).toBeVisible();
+    });
+    await expect(tile(page).locator('.bubble')).toBeHidden();
+    await expect.poll(async () => (await home.levels('floor_lamp')).floor_lamp).toBeLessThan(60);
+    const after = await home.levels('floor_lamp', 'shelf', 'sofa_lamp', 'ceiling_1');
+    expect(after.ceiling_1).toBe('off');
+    expect(after.floor_lamp / after.shelf).toBeCloseTo(80 / 47, 0);
+    expect(after.floor_lamp).toBeGreaterThan(after.sofa_lamp);
+    expect(after.sofa_lamp).toBeGreaterThan(after.shelf);
+  });
+
+  test('switches the whole room on with the slider if it is off', async ({ page }) => {
+    await home.call('light', 'turn_off', { entity_id: 'light.living_room' });
+    await open(page);
+    await drag(page, tile(page).locator('ha-control-slider'), 0.5);
+    await expect(tile(page).locator('.state')).toHaveText(/^6 of 6 on/);
+  });
+
+  test('has its slider where the option says, in the chosen color', async ({ page }) => {
+    await open(page, 'tiles');
+    const below = tile(page, 1);
+    const name = await below.locator('.name').boundingBox();
+    const slider = await below.locator('ha-control-slider').boundingBox();
+    expect(slider.y).toBeGreaterThan(name.y + name.height);
+    await expect(below.locator('.row')).not.toHaveClass(/gradient/);
+    await expect(below.locator('ha-control-slider .slider-track-bar')).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+    await expect(tile(page, 2).locator('ha-control-slider')).toHaveCount(0);
+  });
+
+  test('follows changes made elsewhere', async ({ page }) => {
+    await open(page);
+    await home.call('light', 'turn_off', { entity_id: 'light.shelf' });
+    await expect(tile(page).locator('.state')).toHaveText(/^3 of 6 on/);
+  });
+});
+
+test.describe('Actions', () => {
+  const press = async (page, times) => {
+    const box = await tile(page, 3).locator('.info').boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 20);
+    for (const time of times) {
+      await page.mouse.down();
+      await page.waitForTimeout(time);
+      await page.mouse.up();
+    }
+  };
+
+  test('hold runs its action and does not open the pop-up', async ({ page }) => {
+    await open(page, 'tiles');
+    await press(page, [700]);
+    await expect.poll(() => home.levels('floor_lamp', 'shelf')).toEqual({ floor_lamp: 55, shelf: 55 });
+    await page.waitForTimeout(500);
+    await expect(popup(page)).toHaveCount(0);
+  });
+
+  test('double tap runs its action and does not open the pop-up', async ({ page }) => {
+    await open(page, 'tiles');
+    await press(page, [30, 30]);
+    await expect(tile(page, 3).locator('.state')).toHaveText('Off');
+    await page.waitForTimeout(500);
+    await expect(popup(page)).toHaveCount(0);
+  });
+
+  test('a single tap still opens the pop-up', async ({ page }) => {
+    await open(page, 'tiles');
+    await press(page, [30]);
+    await expect(popup(page).locator('.row').first()).toBeVisible();
+    expect(await home.levels('floor_lamp')).toEqual({ floor_lamp: 80 });
+  });
+
+  test('scrolling with the finger on the tile does nothing', async ({ page }) => {
+    await open(page, 'tiles');
+    const box = await tile(page, 3).locator('.info').boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + 30, y }] });
+    await send('touchStart', box.y + 20);
+    for (let i = 1; i <= 10; i++) await send('touchMove', box.y + 20 - i * 8);
+    await page.waitForTimeout(700);
+    await send('touchEnd');
+    await page.waitForTimeout(500);
+    expect(await home.levels('floor_lamp')).toEqual({ floor_lamp: 80 });
+    await expect(popup(page)).toHaveCount(0);
+  });
+
+  test('holding with a finger runs the action once', async ({ page }) => {
+    await open(page, 'tiles');
+    const box = await tile(page, 3).locator('.info').boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 30, y: box.y + 20 }] });
+    await page.waitForTimeout(800);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => home.levels('floor_lamp')).toEqual({ floor_lamp: 55 });
+    await page.waitForTimeout(500);
+    await expect(popup(page)).toHaveCount(0);
+  });
+
+  test('an own tap action replaces the pop-up', async ({ page }) => {
+    await open(page, 'tiles');
+    await tile(page, 4).locator('.info').click();
+    await expect(details(page)).toHaveAttribute('open', '');
+    await expect(popup(page)).toHaveCount(0);
+  });
+});
+
+test.describe('Pop-up', () => {
+  test('lists scenes and lights and shows the active scene', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await expect(popup(page).locator('.scene')).toHaveText(['Bright', 'Movie night', 'Relax', 'Sunset']);
+    await expect(popup(page).locator('.scene.active')).toHaveText('Sunset');
+    await expect(popup(page).locator('.row .name'))
+      .toHaveText(['All lights', 'Ceiling 1', 'Ceiling 2', 'Floor lamp', 'Shelf', 'Sofa lamp', 'Window plug']);
+  });
+
+  test('starts a scene', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await popup(page).locator('.scene', { hasText: 'Movie night' }).click();
+    await expect(popup(page).locator('.scene.active')).toHaveText('Movie night');
+    expect(await home.levels('floor_lamp', 'shelf', 'sofa_lamp', 'window_plug'))
+      .toEqual({ floor_lamp: 25, shelf: 40, sofa_lamp: 15, window_plug: 'off' });
+  });
+
+  test('controls single lights', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await row(page, 'Shelf').locator('.icon').click();
+    await expect(row(page, 'Shelf').locator('.state')).toHaveText('Off');
+    await drag(page, row(page, 'Floor lamp').locator('ha-control-slider'), 0.3);
+    await expect.poll(async () => (await home.levels('floor_lamp')).floor_lamp).toBeLessThan(40);
+    const plug = row(page, 'Window plug').locator('ha-control-switch');
+    await expect(plug.locator('ha-icon[slot=icon-on]')).toBeVisible();
+    await plug.click();
+    await expect(row(page, 'Window plug').locator('.state')).toHaveText('Off');
+    await expect(plug.locator('ha-icon[slot=icon-off]')).toBeVisible();
+  });
+
+  test('shows the percentage of the top slider in full', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await drag(page, row(page, 'All lights').locator('ha-control-slider'), 0.4, async () => {
+      const bubble = popup(page).locator('.bubble').first();
+      await expect(bubble).toBeVisible();
+      expect(await bubble.evaluate((node) => node.matches(':popover-open'))).toBe(true);
+    });
+  });
+
+  for (const [how, close] of [
+    ['the X', (page) => page.locator('hue-room-dialog ha-icon-button[data-dialog=close]').first().click()],
+    ['the back button', (page) => page.goBack()],
+    ['Escape', (page) => page.keyboard.press('Escape')],
+  ]) {
+    test(`closes with ${how} and opens again`, async ({ page }) => {
+      await open(page);
+      await openRoom(page);
+      await close(page);
+      await expect(page.locator('hue-room-dialog')).toHaveCount(0);
+      await openRoom(page);
+    });
+  }
+});
+
+test.describe('Details of a light', () => {
+  test('the arrow and the back button go back to the room', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await openLight(page, 'Shelf');
+    await details(page).locator('> ha-icon-button-prev').click();
+    await expect(popup(page)).toBeVisible();
+    await expect(details(page).locator('> ha-icon-button-prev')).toHaveCount(0);
+    await openLight(page, 'Shelf');
+    await page.goBack();
+    await expect(popup(page)).toBeVisible();
+  });
+
+  test('its own levels go back one at a time', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await openLight(page, 'Shelf');
+    await details(page).locator('> ha-icon-button[slot=headerActionItems]').first().click();
+    await page.waitForTimeout(500);
+    await details(page).locator('> ha-icon-button-prev:visible').click();
+    await expect(details(page).locator('ha-more-info-info')).toBeVisible();
+    await expect(popup(page)).toBeHidden();
+    await details(page).locator('> ha-icon-button-prev:visible').click();
+    await expect(popup(page)).toBeVisible();
+  });
+
+  test('Escape closes everything and the page can be used again', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await openLight(page, 'Shelf');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('hue-room-dialog')).toHaveCount(0);
+    await tile(page).locator('.icon').click();
+    await expect(tile(page).locator('.state')).toHaveText('Off');
+  });
+
+  test('opened from elsewhere, they keep their X', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await openLight(page, 'Shelf');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('hue-room-dialog')).toHaveCount(0);
+    await page.evaluate(() => document.querySelector('home-assistant')
+      .dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: 'light.shelf' } })));
+    await expect(details(page).locator('> ha-icon-button[slot=headerNavigationIcon]')).toBeVisible();
+    await expect(details(page).locator('> ha-icon-button-prev')).toHaveCount(0);
+  });
+});
+
+test.describe('Unusual rooms', () => {
+  test('a hidden light has no row, and a room without scenes no scenes', async ({ page }) => {
+    await open(page, 'tiles');
+    await expect(tile(page, 5).locator('.state')).toHaveText('2 of 2 on · 60%');
+    await openRoom(page, 5);
+    await expect(popup(page).locator('.row .name')).toHaveText(['All lights', 'Desk']);
+    await expect(popup(page).locator('.scene')).toHaveCount(0);
+    await expect(popup(page).locator('h3')).toHaveText(['Lights']);
+  });
+
+  test('many scenes, long names and a light without power fit', async ({ page }) => {
+    await open(page, 'tiles');
+    await openRoom(page, 6);
+    await expect(popup(page).locator('.scene')).toHaveCount(20);
+    await expect(row(page, 'Landing').locator('.icon')).toBeDisabled();
+    await expect(row(page, 'Landing').locator('.state')).toHaveText('Unavailable');
+    const wide = await popup(page).evaluate((card) => [card, ...card.shadowRoot.querySelectorAll('*')]
+      .filter((node) => node.getBoundingClientRect().right > window.innerWidth).length);
+    expect(wide).toBe(0);
+  });
+
+  test('a room without power is shown as unavailable', async ({ page }) => {
+    await open(page, 'tiles');
+    await expect(tile(page, 7).locator('.state')).toHaveText('Unavailable');
+    await expect(tile(page, 7).locator('.icon')).toBeDisabled();
+  });
+
+  test('a missing room says so', async ({ page }) => {
+    await open(page, 'tiles');
+    await expect(tile(page, 8)).toContainText('Entity not found: light.missing');
+  });
+});
+
+test.describe('Settings', () => {
+  test.use({ viewport: { width: 1200, height: 1000 }, hasTouch: false });
+
+  test('the editor offers all options and shows a preview', async ({ page }) => {
+    await open(page);
+    await page.goto(`${home.URL}/test-rooms/one?edit=1`);
+    await expect(tile(page)).toBeVisible({ timeout: 30000 });
+    await page.waitForTimeout(1500);
+    await page.locator('hui-card-edit-mode').first().click({ position: { x: 150, y: 25 } });
+    const editor = page.locator('hui-card-element-editor');
+    await expect(editor.locator('ha-color-picker')).toBeVisible();
+    await expect(editor.getByText('Slider position').first()).toBeVisible();
+    await expect(editor.getByText('Tap behavior').first()).toBeVisible();
+    await editor.locator('ha-color-picker').click();
+    await page.locator('ha-color-picker ha-combo-box-item', { hasText: 'Pink' }).last().click();
+    await expect(page.locator('hue-room-tile').last().locator('ha-control-slider .slider-track-bar'))
+      .toHaveCSS('background-color', 'rgb(233, 30, 99)');
+    await editor.getByText('Add interaction').first().click();
+    await expect(page.getByText('Hold behavior').first()).toBeVisible();
+    await expect(page.getByText('Double tap behavior').first()).toBeVisible();
+  });
+});
+
+test('The room as a card shows everything on the dashboard', async ({ page }) => {
+  await open(page, 'lights');
+  await expect(page.locator('hue-room-lights .scene')).toHaveCount(4);
+  await expect(page.locator('hue-room-lights .row')).toHaveCount(7);
+});
+
+for (const [language, on, all] of [['de', '4 von 6 an · 62 %', 'Alle Lampen'], ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes'], ['pl', '4 of 6 on · 62%', 'All lights']]) {
+  test(`Language ${language}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('selectedLanguage', JSON.stringify(value)), language);
+    await open(page);
+    const text = async (locator) => (await locator.textContent()).replace(/\s/g, ' ');
+    await expect.poll(() => text(tile(page).locator('.state'))).toBe(on);
+    await openRoom(page);
+    await expect(popup(page).locator('.name').first()).toHaveText(all);
+  });
+}

@@ -1,0 +1,44 @@
+name: Test
+
+# Runs the tests in tests/ in a real Home Assistant. The weekly run also shows early whether the
+# next version of Home Assistant breaks something.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 4'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  card:
+    name: Home Assistant ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version, the current one and the next one.
+        version: ['2026.8', stable, beta]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Playwright
+        working-directory: tests
+        run: npm install --no-audit --no-fund && npx playwright install --with-deps --no-shell chromium
+      - name: Test
+        run: tests/run.sh ${{ matrix.version }}
+      - name: Keep the pictures of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-${{ matrix.version }}
+          path: |
+            tests/output/results
+            tests/output/home-assistant.log
