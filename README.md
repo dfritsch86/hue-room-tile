@@ -40,11 +40,24 @@ entity: light.living_room
 | `entity` | **Required.** The light that the Hue integration creates for a room or zone |
 | `name` | A text, or a combination of entity, device, area and floor name |
 | `icon` | An icon instead of the room's own |
-| `slider_position` | `inline` (default): next to the name. `bottom`: on its own line. `none`: no slider |
+| `show` | What else the tile shows: `slider` (default), `scenes`, `slider_and_scenes` or `nothing` |
+| `slider_position` | `inline` (default): next to the name. `bottom`: on its own line |
 | `slider_color` | `gradient` (default): the colors of all lights that are on. `state`: one color, that of the room. Or a color such as `teal` or `#8855ff` |
 | `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
 | `hold_action` | An action for holding the name (default: none) |
 | `double_tap_action` | An action for a double tap on the name (default: none). With it, a single tap reacts a moment later |
+
+### Scenes on the tile
+
+The scenes of the room as a row of buttons that you can swipe sideways, instead of the slider or together with it. The tile gets one line higher.
+
+<img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/scenes.png" width="412" alt="A tile with scenes, and one with the slider and scenes">
+
+```yaml
+type: custom:hue-room-tile
+entity: light.living_room
+show: scenes
+```
 
 ### Position of the slider
 

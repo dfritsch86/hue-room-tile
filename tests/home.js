@@ -18,6 +18,9 @@ const CARDS = [
   { entity: 'light.upstairs' },
   { entity: 'light.cellar' },
   { entity: 'light.missing' },
+  { entity: 'light.living_room', name: 'Scenes', show: 'scenes' },
+  { entity: 'light.upstairs', name: 'Many scenes', show: 'slider_and_scenes' },
+  { entity: 'light.study', name: 'No scenes', show: 'scenes' },
 ].map((card) => ({ type: 'custom:hue-room-tile', ...card }));
 
 const view = (viewPath, cards) => ({ title: viewPath, path: viewPath, type: 'sections', sections: [{ type: 'grid', cards }] });

@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -120,37 +120,43 @@
     en: { scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
       room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights',
       slider: 'Slider position', inline: 'Next to the name', bottom: 'Below the name',
-      none: 'No slider', position: 'Default: next to the name',
+      show: 'Show on the tile', justSlider: 'Slider', both: 'Slider and scenes', nothing: 'Nothing',
+      shown: 'Default: slider', position: 'Default: next to the name',
       color: 'Slider color', gradient: 'Gradient',
       state: 'State color: the color of the lights, as on Home Assistant tiles' },
     de: { scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
       room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen',
       slider: 'Position des Reglers', inline: 'Neben dem Namen', bottom: 'Unter dem Namen',
-      none: 'Kein Regler', position: 'Standard: neben dem Namen',
+      show: 'Auf der Kachel anzeigen', justSlider: 'Regler', both: 'Regler und Szenen', nothing: 'Nichts',
+      shown: 'Standard: Regler', position: 'Standard: neben dem Namen',
       color: 'Farbe des Reglers', gradient: 'Farbverlauf',
       state: 'Zustandsfarbe: die Farbe der Lampen, wie bei den Kacheln von Home Assistant' },
     es: { scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
       room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces',
       slider: 'Posición del control deslizante', inline: 'Junto al nombre', bottom: 'Debajo del nombre',
-      none: 'Sin control deslizante', position: 'Por defecto: junto al nombre',
+      show: 'Mostrar en la tarjeta', justSlider: 'Control deslizante', both: 'Control deslizante y escenas', nothing: 'Nada',
+      shown: 'Por defecto: control deslizante', position: 'Por defecto: junto al nombre',
       color: 'Color del control deslizante', gradient: 'Degradado',
       state: 'Color del estado: el color de las luces, como en las tarjetas de Home Assistant' },
     fr: { scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
       room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes',
       slider: 'Position du curseur', inline: 'À côté du nom', bottom: 'Sous le nom',
-      none: 'Sans curseur', position: 'Par défaut : à côté du nom',
+      show: 'Afficher sur la tuile', justSlider: 'Curseur', both: 'Curseur et scènes', nothing: 'Rien',
+      shown: 'Par défaut : curseur', position: 'Par défaut : à côté du nom',
       color: 'Couleur du curseur', gradient: 'Dégradé',
       state: 'Couleur de l\'état : la couleur des lampes, comme sur les tuiles de Home Assistant' },
     it: { scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
       room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci',
       slider: 'Posizione del cursore', inline: 'Accanto al nome', bottom: 'Sotto il nome',
-      none: 'Nessun cursore', position: 'Predefinito: accanto al nome',
+      show: 'Mostra nel riquadro', justSlider: 'Cursore', both: 'Cursore e scene', nothing: 'Niente',
+      shown: 'Predefinito: cursore', position: 'Predefinito: accanto al nome',
       color: 'Colore del cursore', gradient: 'Sfumatura',
       state: 'Colore dello stato: il colore delle luci, come nei riquadri di Home Assistant' },
     nl: { scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
       room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen',
       slider: 'Positie van de schuifregelaar', inline: 'Naast de naam', bottom: 'Onder de naam',
-      none: 'Geen schuifregelaar', position: 'Standaard: naast de naam',
+      show: 'Tonen op de tegel', justSlider: 'Schuifregelaar', both: 'Schuifregelaar en scènes', nothing: 'Niets',
+      shown: 'Standaard: schuifregelaar', position: 'Standaard: naast de naam',
       color: 'Kleur van de schuifregelaar', gradient: 'Kleurverloop',
       state: 'Statuskleur: de kleur van de lampen, zoals op de tegels van Home Assistant' },
   };
@@ -167,7 +173,9 @@
   }
 
   // Where the small card has its slider, named like the features of Home Assistant's own tile.
-  const POSITIONS = ['inline', 'bottom', 'none'];
+  const POSITIONS = ['inline', 'bottom'];
+  // What else the small card shows. "slider_position: none" is from before this option.
+  const SHOW = ['slider', 'scenes', 'slider_and_scenes', 'nothing'];
 
   // The parts of Home Assistant's data the cards subscribe to, by the key of their context:
   // https://developers.home-assistant.io/docs/frontend/data#available-contexts
@@ -182,7 +190,7 @@
   // The editor form. Hue gives the devices of its rooms and zones the model "Room" or "Zone".
   function configForm(tile) {
     const text = editorText();
-    const options = POSITIONS.map((value) => ({ value, label: text[value] }));
+    const dropdown = (options) => ({ select: { mode: 'dropdown', options: Object.entries(options).map(([value, label]) => ({ value, label })) } });
     const filter = ['Room', 'Zone'].map((model) => ({ domain: 'light', integration: 'hue', device: { model } }));
     return {
       schema: [
@@ -195,15 +203,17 @@
           extra_options: [{ value: 'gradient', label: text.gradient, icon: 'mdi:gradient-horizontal' }],
         } } },
         ...(tile ? [
-          { name: 'slider_position', selector: { select: { mode: 'dropdown', options } } },
+          { name: 'show', selector: dropdown({ slider: text.justSlider, scenes: text.scenes, slider_and_scenes: text.both, nothing: text.nothing }) },
+          { name: 'slider_position', selector: dropdown({ inline: text.inline, bottom: text.bottom }),
+            visible: { field: 'show', operator: 'not_in', value: ['scenes', 'nothing'] } },
           { name: 'tap_action', selector: { ui_action: {} } },
           { name: '', type: 'optional_actions', flatten: true, schema: ['hold_action', 'double_tap_action']
             .map((name) => ({ name, selector: { ui_action: { default_action: 'none' } } })) },
         ] : []),
       ],
       // Undefined keeps Home Assistant's own, translated label.
-      computeLabel: (field) => ({ entity: text.room, slider_color: text.color, slider_position: text.slider })[field.name],
-      computeHelper: (field) => ({ slider_color: text.state, slider_position: text.position, tap_action: text.tap })[field.name],
+      computeLabel: (field) => ({ entity: text.room, slider_color: text.color, show: text.show, slider_position: text.slider })[field.name],
+      computeHelper: (field) => ({ slider_color: text.state, show: text.shown, slider_position: text.position, tap_action: text.tap })[field.name],
     };
   }
 
@@ -225,13 +235,13 @@
     });
   }
 
-  // The slider and the switch are Home Assistant's own elements. It loads them on demand, so
+  // The slider, the switch and the buttons are Home Assistant's own elements. It loads them on demand, so
   // ask for the tile features that use them.
   let controls;
   function loadControls(entity) {
     if (!controls && window.loadCardHelpers) {
       controls = window.loadCardHelpers().then((helpers) => {
-        for (const type of ['light-brightness', 'toggle']) {
+        for (const type of ['light-brightness', 'toggle', 'button']) {
           helpers.createCardElement({ type: 'tile', entity, features: [{ type }] });
         }
       }).catch(() => { controls = undefined; });
@@ -316,6 +326,15 @@
     .scene.active .dot { background: var(--color); color: #fff; }
     .scene.active .dot::before { opacity: 0; }
     .scene span { width: 72px; margin: 0 -12px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+    /* The scenes on the tile: Home Assistant's own buttons, side by side as far as the edges of the
+       tile and scrolling if there are more. A finger needs no scroll bar, a mouse does. */
+    .strip { position: relative; z-index: 1; flex: none; display: flex; gap: 8px; padding: 0 12px 12px; overflow-x: auto;
+      overscroll-behavior-x: contain; scrollbar-width: none; }
+    @media (pointer: fine) { .strip { scrollbar-width: thin; padding-bottom: 4px; margin-bottom: 4px; } }
+    .strip ha-control-button { flex: none; width: auto; height: 42px; font-size: 14px; white-space: nowrap;
+      --control-button-padding: 0 14px; --control-button-border-radius: 12px; --control-button-background-color: var(--state-inactive-color, #9e9e9e); }
+    .strip ha-control-button.active { --control-button-background-color: var(--color); --control-button-background-opacity: 1; --control-button-icon-color: #fff; }
+    .strip ha-icon { margin-inline-end: 8px; }
     .error { padding: 16px; color: var(--error-color); }
   `;
 
@@ -736,8 +755,9 @@
     static getConfigForm() { return configForm(true); }
 
     setConfig(config) {
-      const position = config && config.slider_position;
-      if (position && !POSITIONS.includes(position)) throw new Error(`Set slider_position to ${POSITIONS.join(', ')}`);
+      const { slider_position: position, show } = config || {};
+      if (position && ![...POSITIONS, 'none'].includes(position)) throw new Error(`Set slider_position to ${POSITIONS.join(' or ')}`);
+      if (show && !SHOW.includes(show)) throw new Error(`Set show to ${SHOW.join(', ')}`);
       super.setConfig(config);
     }
 
@@ -749,17 +769,29 @@
 
     get hass() { return this._hass; }
 
-    get _position() { return (this._config && this._config.slider_position) || 'inline'; }
-
-    getCardSize() { return this._position === 'bottom' ? 2 : 1; }
-
-    // Half the width like Home Assistant's own tile, unless the slider is next to the name.
-    getGridOptions() {
-      const rows = this.getCardSize();
-      return { columns: this._position === 'inline' ? 12 : 6, rows, min_columns: 6, min_rows: rows };
+    get _show() {
+      const { show, slider_position: position } = this._config || {};
+      return show || (position === 'none' ? 'nothing' : 'slider');
     }
 
-    _build(card) {
+    // Where the slider is, if there is one.
+    get _position() {
+      if (!this._show.startsWith('slider')) return 'none';
+      return this._config && this._config.slider_position === 'bottom' ? 'bottom' : 'inline';
+    }
+
+    get _hasScenes() { return this._show.endsWith('scenes') && !(this._room && this._room.scenes && !this._room.scenes.length); }
+
+    getCardSize() { return 1 + (this._position === 'bottom') + this._hasScenes; }
+
+    // Half the width like Home Assistant's own tile, unless the slider is next to the name or the
+    // scenes need the room.
+    getGridOptions() {
+      const rows = this.getCardSize();
+      return { columns: this._position === 'inline' || this._hasScenes ? 12 : 6, rows, min_columns: 6, min_rows: rows };
+    }
+
+    _build(card, room) {
       // Home Assistant runs the actions. Undefined if the action is not set.
       const run = (action) => {
         const config = this._config[`${action}_action`];
@@ -771,6 +803,22 @@
         { onHold: run('hold'), onDouble: run('double_tap') });
       this._row.root.classList.add(this._position);
       card.append(this._row.root);
+      this._scenes = this._hasScenes ? room.scenes.map((s) => {
+        const button = el('ha-control-button', '', { onclick: () => this._call('scene', 'turn_on', { entity_id: s.id }) });
+        const icon = el('ha-icon');
+        const label = el('span');
+        button.append(icon, label);
+        return { button, icon, label };
+      }) : [];
+      if (this._watchSize) this._watchSize.disconnect();
+      if (!this._scenes.length) return;
+      this._strip = el('div', 'strip');
+      this._strip.append(...this._scenes.map((s) => s.button));
+      card.append(this._strip);
+      // The buttons get their width once Home Assistant has loaded them.
+      this._active = undefined;
+      this._watchSize = new ResizeObserver(() => this._reveal());
+      for (const { button } of this._scenes) this._watchSize.observe(button);
     }
 
     _openLights() {
@@ -798,6 +846,30 @@
 
     _fill(room) {
       this._fillRoom(this._row, room, this._name(), this._roomIcon());
+      if (!this._scenes.length) return;
+      this._strip.style.setProperty('--color', colorOf(room.group));
+      this._scenes.forEach(({ button, icon, label }, i) => {
+        const s = room.scenes[i];
+        button.classList.toggle('active', s.active);
+        button.disabled = s.gone;
+        icon.icon = s.icon;
+        label.textContent = s.name;
+      });
+      const active = room.scenes.findIndex((s) => s.active);
+      if (active === this._active) return;
+      this._active = active;
+      this._reveal('smooth');
+    }
+
+    // Scrolls the strip, and only the strip, until the active scene can be seen.
+    _reveal(behavior = 'instant') {
+      const scene = this._scenes[this._active];
+      if (!scene) return;
+      const box = this._strip.getBoundingClientRect();
+      const button = scene.button.getBoundingClientRect();
+      const before = button.left - box.left - 12;
+      const after = button.right - box.right + 12;
+      if (before < 0 || after > 0) this._strip.scrollBy({ left: before < 0 ? before : Math.min(after, before), behavior });
     }
   }
 

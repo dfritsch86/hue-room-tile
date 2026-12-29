@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 (2026-12-29)
+
+**New**
+- Choose what the tile shows next to the name of the room, with **Show on the tile** in the card's settings: the slider, the scenes, both or nothing. In YAML: `show`.
+- The scenes are a row of buttons that you can swipe sideways. The active scene has the color of the room and always scrolls into view.
+
+**Changed**
+- `slider_position: none` is now `show: nothing`. The old way still works.
+
 ## 0.6.0 (2026-12-29)
 
 **New**

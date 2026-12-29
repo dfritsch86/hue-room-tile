@@ -196,6 +196,58 @@ test.describe('Actions', () => {
   });
 });
 
+test.describe('Scenes on the tile', () => {
+  const strip = (page, index) => tile(page, index).locator('.strip');
+  const inside = async (page, index) => {
+    const outer = await strip(page, index).boundingBox();
+    const inner = await strip(page, index).locator('ha-control-button.active').boundingBox();
+    return inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width;
+  };
+
+  test('start a scene and show which one is active', async ({ page }) => {
+    await open(page, 'tiles');
+    await expect(tile(page, 9).locator('ha-control-slider')).toHaveCount(0);
+    await expect(strip(page, 9).locator('ha-control-button')).toHaveText(['Bright', 'Movie night', 'Relax', 'Sunset']);
+    await expect(strip(page, 9).locator('.active')).toHaveText('Sunset');
+    await expect.poll(() => inside(page, 9)).toBe(true);
+    await home.call('scene', 'turn_on', { entity_id: 'scene.living_room_bright' });
+    await expect(strip(page, 9).locator('.active')).toHaveText('Bright');
+    await expect.poll(() => inside(page, 9)).toBe(true);
+    await strip(page, 9).locator('ha-control-button', { hasText: 'Movie night' }).click();
+    await expect.poll(() => home.levels('floor_lamp', 'shelf')).toEqual({ floor_lamp: 25, shelf: 40 });
+    await expect(popup(page)).toHaveCount(0);
+  });
+
+  test('scroll with a finger without starting anything', async ({ page }) => {
+    await open(page, 'tiles');
+    await expect(tile(page, 10).locator('ha-control-slider')).toBeVisible();
+    await expect(strip(page, 10).locator('ha-control-button')).toHaveCount(20);
+    await strip(page, 10).scrollIntoViewIfNeeded();
+    const active = await strip(page, 10).locator('.active').allTextContents();
+    const from = await strip(page, 10).evaluate((node) => { node.scrollLeft = 0; return node.scrollLeft; });
+    const box = await strip(page, 10).boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, x) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: box.y + 20 }] });
+    await send('touchStart', 300);
+    for (let i = 1; i <= 10; i++) {
+      await send('touchMove', 300 - i * 20);
+      await page.waitForTimeout(16);
+    }
+    await send('touchEnd');
+    expect(await strip(page, 10).evaluate((node) => node.scrollLeft)).toBeGreaterThan(from + 100);
+    await page.waitForTimeout(500);
+    expect(await strip(page, 10).locator('.active').allTextContents()).toEqual(active);
+    await expect(popup(page)).toHaveCount(0);
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test('a room without scenes has no empty line', async ({ page }) => {
+    await open(page, 'tiles');
+    await expect(strip(page, 11)).toHaveCount(0);
+    await expect(tile(page, 11).locator('.name')).toHaveText('No scenes');
+  });
+});
+
 test.describe('Pop-up', () => {
   test('lists scenes and lights and shows the active scene', async ({ page }) => {
     await open(page);
@@ -383,6 +435,7 @@ test.describe('Settings', () => {
     const editor = page.locator('hui-card-element-editor');
     await expect(editor.locator('ha-color-picker')).toBeVisible();
     await expect(editor.getByText('Slider position').first()).toBeVisible();
+    await expect(editor.getByText('Show on the tile').first()).toBeVisible();
     await expect(editor.getByText('Tap behavior').first()).toBeVisible();
     await editor.locator('ha-color-picker').click();
     await page.locator('ha-color-picker ha-combo-box-item', { hasText: 'Pink' }).last().click();
