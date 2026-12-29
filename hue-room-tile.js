@@ -263,6 +263,12 @@
     .info { flex: 1; min-width: 0; min-height: 42px; text-align: start; border-radius: 8px; display: flex;
       flex-direction: column; justify-content: center;
       touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    /* As on Home Assistant's own tile, all of it reacts, except for the icon and the slider. */
+    ha-card:not(.plain) { position: relative; }
+    ha-card:not(.plain) .info::after { content: ''; position: absolute; inset: 0; }
+    ha-card:not(.plain) :is(.icon, ha-control-slider, input) { position: relative; z-index: 1; }
+    ha-ripple { --ha-ripple-color: var(--color); --ha-ripple-hover-opacity: .04; --ha-ripple-pressed-opacity: .12;
+      border-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg)); }
     .info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary-text-color); }
     .name { font-size: 14px; font-weight: 500; line-height: 1.6; letter-spacing: .1px; }
     .state { font-size: 12px; line-height: 1.2; letter-spacing: .4px; }
@@ -316,6 +322,9 @@
   const DIALOG_STYLE = `
     ha-adaptive-dialog { --ha-bottom-sheet-height: calc(100dvh - max(var(--safe-area-inset-top), 48px));
       --ha-bottom-sheet-max-height: var(--ha-bottom-sheet-height); }
+    ha-adaptive-dialog.details { --dialog-content-padding: 0; }
+    ha-more-info-info, ha-more-info-history-and-logbook { flex: 1; min-width: 0; }
+    ha-more-info-history-and-logbook { padding: 8px 0 24px; }
   `;
 
   // ---------------------------------------------------------------- one row
@@ -615,7 +624,7 @@
 
     connectedCallback() {
       if (this._dialog || !this.params) return;
-      const { entity, title, icon, slider_color } = this.params;
+      const { entity, title, icon, slider_color, tile } = this.params;
       const card = el('hue-room-lights');
       card.setConfig({ entity, icon, slider_color });
       this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
@@ -625,95 +634,83 @@
         this._closed();
         this.remove();
       });
-      card.addEventListener('hass-more-info', () => this._openDetails());
+      this._views = [{ title, nodes: [card] }];
+      tile.onHass = (hass) => { for (const { content } of this._views) if (content) content.hass = hass; };
+      // Without Home Assistant's controls, it opens its own dialog on top of this one.
+      this._dialog.addEventListener('hass-more-info', (ev) => {
+        const { entityId, view } = ev.detail;
+        if (view || !tile.hass || !tile.hass.states[entityId] || !customElements.get('ha-more-info-info')) return;
+        ev.stopPropagation();
+        this._openDetails(entityId);
+      });
       this.attachShadow({ mode: 'open' }).append(el('style', '', { textContent: DIALOG_STYLE }), this._dialog);
       this._dialog.open = true;
     }
 
     disconnectedCallback() {
-      if (this._leaveDetails) this._leaveDetails();
+      if (this.params) this.params.tile.onHass = undefined;
       this._closed();
     }
 
-    // The details of a light open in Home Assistant's own dialog, on top of this one. Make the two
-    // feel like one, as in the dialog of a light group: an arrow instead of the X goes back to the
-    // room, and any other way of closing closes both. Without the parts this needs, the details
-    // keep their X and this dialog stays open behind them.
-    _openDetails() {
-      if (this._leaveDetails) this._leaveDetails();
-      const root = this.getRootNode();
-      const giveUp = Date.now() + 10000;
-      let details, dialog, arrow, frame, back = false;
+    // The details of a light are another view in this dialog, with Home Assistant's own controls
+    // and an arrow back, as in its dialog of a light group.
+    _openView(tag, entityId, title, buttons = []) {
+      const { hass } = this.params.tile;
+      const below = this._views[this._views.length - 1];
+      const content = el(tag, '', { hass, entityId });
+      const arrow = el('ha-icon-button-prev', '', { slot: 'headerNavigationIcon' });
+      arrow.addEventListener('click', () => this._goBack());
+      below.scrolled = this._scrolled();
+      for (const node of below.nodes) node.style.display = 'none';
+      this._views.push({ title, content, nodes: [content, arrow, ...buttons] });
+      this._dialog.append(content, arrow, ...buttons);
+      this._showTop();
+      return content;
+    }
 
-      // Hiding the room makes it forget how far it was scrolled.
-      let scrolled = [];
-      const showRoom = () => {
-        this.style.display = '';
-        for (const [node, top] of scrolled) node.scrollTop = top;
-        scrolled = [];
+    _openDetails(entityId) {
+      const { hass } = this.params.tile;
+      const button = (key, icon, onclick) => {
+        const node = el('ha-icon-button', '', { slot: 'headerActionItems', label: hass.localize(`ui.dialogs.more_info_control.${key}`), onclick });
+        node.append(el('ha-icon', '', { icon }));
+        return node;
       };
-      const hideRoom = () => {
-        if (back || this.style.display) return;
-        for (let node = this._dialog.firstChild; node; node = node.assignedSlot || node.parentNode || node.host) {
-          if (node.scrollTop) scrolled.push([node, node.scrollTop]);
-        }
-        this.style.display = 'none';
-      };
-      const goBack = () => { back = true; showRoom(); };
-      const closeButton = () => dialog.querySelector(':scope > ha-icon-button[slot=headerNavigationIcon]');
-      // Deeper levels, such as the settings, have an arrow of their own.
-      const showArrow = () => {
-        const button = closeButton();
-        if (button) button.style.display = 'none';
-        arrow.style.display = button ? '' : 'none';
-      };
-      const observer = new MutationObserver(showArrow);
+      const name = nameOf(hass.states[entityId]);
+      const buttons = [];
+      if (customElements.get('ha-more-info-history-and-logbook')) {
+        buttons.push(button('history', 'mdi:chart-box-outline', () => this._openView('ha-more-info-history-and-logbook', entityId, name)));
+      }
+      if (hass.user && hass.user.is_admin) {
+        buttons.push(button('settings', 'mdi:cog-outline', () => this.dispatchEvent(new CustomEvent('hass-more-info',
+          { detail: { entityId, view: 'settings' }, bubbles: true, composed: true }))));
+      }
+      const content = this._openView('ha-more-info-info', entityId, name, buttons);
+      // Its favorite colors are part of the settings of the light.
+      hass.callWS({ type: 'config/entity_registry/get', entity_id: entityId })
+        .then((entry) => { content.entry = entry; }, () => { content.entry = null; });
+    }
 
-      const find = () => {
-        details = root.querySelector('ha-more-info-dialog');
-        dialog = details && details.shadowRoot && details.shadowRoot.querySelector('ha-adaptive-dialog');
-        if (!dialog || !closeButton() || !customElements.get('ha-icon-button-prev')) {
-          if (Date.now() < giveUp) frame = requestAnimationFrame(find);
-          return;
-        }
-        arrow = el('ha-icon-button-prev', '', { slot: 'headerNavigationIcon' });
-        arrow.addEventListener('click', () => { goBack(); details.closeDialog(); });
-        dialog.append(arrow);
-        showArrow();
-        observer.observe(dialog, { childList: true });
-        details.addEventListener('after-show', hideRoom);
-      };
+    _goBack() {
+      for (const node of this._views.pop().nodes) node.remove();
+      this._showTop();
+    }
 
-      const closed = (ev) => {
-        if (!ev.detail || ev.detail.dialog !== 'ha-more-info-dialog') return;
-        const both = !!arrow && !back;
-        if (both) {
-          // Hidden, it has no animation to wait for.
-          scrolled = [];
-          this._leaveDetails(true);
-          this.remove();
-        } else {
-          this._leaveDetails();
-        }
-      };
+    _showTop() {
+      const { title, nodes, scrolled = [] } = this._views[this._views.length - 1];
+      for (const node of nodes) node.style.display = '';
+      this._dialog.headerTitle = title;
+      this._dialog.flexContent = this._views.length > 1;
+      this._dialog.classList.toggle('details', this._views.length > 1);
+      for (const [node, top] of scrolled) node.scrollTop = top;
+    }
 
-      this._leaveDetails = (stayHidden) => {
-        this._leaveDetails = undefined;
-        cancelAnimationFrame(frame);
-        observer.disconnect();
-        window.removeEventListener('popstate', goBack);
-        window.removeEventListener('dialog-closed', closed);
-        if (!stayHidden) showRoom();
-        if (!arrow) return;
-        details.removeEventListener('after-show', hideRoom);
-        arrow.remove();
-        const button = closeButton();
-        if (button) button.style.display = '';
-      };
-      // The back button of the phone or browser also goes back to the room.
-      window.addEventListener('popstate', goBack);
-      window.addEventListener('dialog-closed', closed);
-      frame = requestAnimationFrame(find);
+    // The scrolling area belongs to Home Assistant's dialog, around our content.
+    _scrolled() {
+      const found = [];
+      for (let node = this._dialog.firstChild; node; node = node.assignedSlot || node.parentNode || node.host) {
+        if (node.scrollTop) found.push([node, node.scrollTop]);
+      }
+      return found;
     }
 
     _closed() {
@@ -742,6 +739,14 @@
       super.setConfig(config);
     }
 
+    // Only the details of a light need all of Home Assistant's data.
+    set hass(hass) {
+      this._hass = hass;
+      if (this.onHass) this.onHass(hass);
+    }
+
+    get hass() { return this._hass; }
+
     get _position() { return (this._config && this._config.slider_position) || 'inline'; }
 
     getCardSize() { return this._position === 'bottom' ? 2 : 1; }
@@ -763,6 +768,8 @@
       this._row = this._roomRow(run('tap') || (() => this._openLights()), this._position !== 'none',
         { onHold: run('hold'), onDouble: run('double_tap') });
       this._row.root.classList.add(this._position);
+      // Home Assistant's own effect while a tile is pressed, over the whole tile.
+      this._row.info.append(el('ha-ripple'));
       card.append(this._row.root);
     }
 
@@ -777,6 +784,7 @@
           dialogTag: 'hue-room-dialog',
           dialogImport: () => customElements.whenDefined('hue-room-dialog'),
           dialogParams: {
+            tile: this,
             entity: this._config.entity,
             title: this._name(),
             icon: this._config.icon,

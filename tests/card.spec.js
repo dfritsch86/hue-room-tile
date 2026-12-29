@@ -24,7 +24,9 @@ const open = async (page, view = 'one') => {
 };
 const tile = (page, index = 0) => page.locator('hue-room-tile').nth(index);
 const popup = (page) => page.locator('hue-room-dialog hue-room-lights');
-const details = (page) => page.locator('ha-more-info-dialog ha-adaptive-dialog');
+const native = (page) => page.locator('ha-more-info-dialog ha-adaptive-dialog');
+const dialog = (page) => page.locator('hue-room-dialog ha-adaptive-dialog');
+const arrow = (page) => dialog(page).locator('> ha-icon-button-prev:visible');
 const row = (page, name) => popup(page).locator('.row').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
 const openRoom = async (page, index = 0) => {
   await tile(page, index).locator('.info').click();
@@ -34,7 +36,8 @@ const openRoom = async (page, index = 0) => {
 };
 const openLight = async (page, name) => {
   await row(page, name).locator('.info').click();
-  await expect(details(page).locator('> ha-icon-button-prev')).toBeVisible();
+  await expect(dialog(page).locator('ha-more-info-info ha-control-slider').first()).toBeVisible();
+  await expect(arrow(page)).toHaveCount(1);
   await expect(popup(page)).toBeHidden();
 };
 const drag = async (page, slider, to, before = async () => {}) => {
@@ -165,10 +168,30 @@ test.describe('Actions', () => {
     await expect(popup(page)).toHaveCount(0);
   });
 
+  for (const index of [0, 3]) {
+    test(`tile ${index} is colored while it is pressed`, async ({ page }) => {
+      await open(page, 'tiles');
+      const box = await tile(page, index).locator('.info').boundingBox();
+      const touch = await page.context().newCDPSession(page);
+      const press = tile(page, index).locator('ha-ripple .surface');
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 30, y: box.y + 20 }] });
+      await expect(press).toHaveClass(/pressed/);
+      const [ripple, card] = await tile(page, index).evaluate((node) => ['ha-ripple', 'ha-card']
+        .map((name) => node.shadowRoot.querySelector(name).getBoundingClientRect().width));
+      expect(Math.abs(ripple - card)).toBeLessThan(3);
+      const [pressed, light] = await tile(page, index).evaluate((node) => [['ha-ripple', '--ha-ripple-color'], ['.icon', '--color']]
+        .map(([part, name]) => getComputedStyle(node.shadowRoot.querySelector(part)).getPropertyValue(name)));
+      expect(light).not.toBe('');
+      expect(pressed).toBe(light);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(press).not.toHaveClass(/pressed/);
+    });
+  }
+
   test('an own tap action replaces the pop-up', async ({ page }) => {
     await open(page, 'tiles');
     await tile(page, 4).locator('.info').click();
-    await expect(details(page)).toHaveAttribute('open', '');
+    await expect(native(page)).toHaveAttribute('open', '');
     await expect(popup(page)).toHaveCount(0);
   });
 });
@@ -232,54 +255,69 @@ test.describe('Pop-up', () => {
 });
 
 test.describe('Details of a light', () => {
-  test('the arrow and the back button go back to the room', async ({ page }) => {
+  test('the arrow goes back to the room', async ({ page }) => {
     await open(page);
     await openRoom(page);
     await openLight(page, 'Shelf');
-    await details(page).locator('> ha-icon-button-prev').click();
+    await arrow(page).click();
     await expect(popup(page)).toBeVisible();
-    await expect(details(page).locator('> ha-icon-button-prev')).toHaveCount(0);
+    await expect(arrow(page)).toHaveCount(0);
+    await openLight(page, 'Floor lamp');
+  });
+
+  test('they control the light and follow changes made elsewhere', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await openLight(page, 'Floor lamp');
+    await expect(dialog(page).locator('ha-more-info-info')).toContainText('80%');
+    await home.call('light', 'turn_on', { entity_id: 'light.floor_lamp', brightness_pct: 20 });
+    await expect(dialog(page).locator('ha-more-info-info')).toContainText('20%');
+    await dialog(page).locator('ha-more-info-info ha-icon-button-toggle, ha-more-info-info ha-icon-button').first().click();
+    await expect.poll(() => home.levels('floor_lamp')).toEqual({ floor_lamp: 'off' });
+  });
+
+  test('the history has an arrow back to the light', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
     await openLight(page, 'Shelf');
-    await page.goBack();
+    await dialog(page).locator('> ha-icon-button[slot=headerActionItems]').first().click();
+    await expect(dialog(page).locator('ha-more-info-history-and-logbook')).toBeVisible();
+    await expect(dialog(page).locator('ha-more-info-info')).toBeHidden();
+    await arrow(page).click();
+    await expect(dialog(page).locator('ha-more-info-info')).toBeVisible();
+    await arrow(page).click();
     await expect(popup(page)).toBeVisible();
   });
 
-  test('its own levels go back one at a time', async ({ page }) => {
+  test('the settings open in the dialog of Home Assistant', async ({ page }) => {
     await open(page);
     await openRoom(page);
     await openLight(page, 'Shelf');
-    await details(page).locator('> ha-icon-button[slot=headerActionItems]').first().click();
-    await page.waitForTimeout(500);
-    await details(page).locator('> ha-icon-button-prev:visible').click();
-    await expect(details(page).locator('ha-more-info-info')).toBeVisible();
-    await expect(popup(page)).toBeHidden();
-    await details(page).locator('> ha-icon-button-prev:visible').click();
-    await expect(popup(page)).toBeVisible();
-  });
-
-  test('Escape closes everything and the page can be used again', async ({ page }) => {
-    await open(page);
-    await openRoom(page);
-    await openLight(page, 'Shelf');
+    await dialog(page).locator('> ha-icon-button[slot=headerActionItems]').nth(1).click();
+    await expect(native(page).locator('ha-more-info-settings')).toBeVisible();
     await page.waitForTimeout(500);
     await page.keyboard.press('Escape');
-    await expect(page.locator('hue-room-dialog')).toHaveCount(0);
-    await tile(page).locator('.icon').click();
-    await expect(tile(page).locator('.state')).toHaveText('Off');
+    await expect(native(page)).toHaveCount(0);
+    await expect(dialog(page).locator('ha-more-info-info')).toBeVisible();
   });
 
-  test('opened from elsewhere, they keep their X', async ({ page }) => {
-    await open(page);
-    await openRoom(page);
-    await openLight(page, 'Shelf');
-    await page.waitForTimeout(500);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('hue-room-dialog')).toHaveCount(0);
-    await page.evaluate(() => document.querySelector('home-assistant')
-      .dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: 'light.shelf' } })));
-    await expect(details(page).locator('> ha-icon-button[slot=headerNavigationIcon]')).toBeVisible();
-    await expect(details(page).locator('> ha-icon-button-prev')).toHaveCount(0);
-  });
+  for (const [how, close] of [
+    ['the back button', (page) => page.goBack()],
+    ['Escape', (page) => page.keyboard.press('Escape')],
+  ]) {
+    test(`${how} closes everything and the page can be used again`, async ({ page }) => {
+      await open(page);
+      await openRoom(page);
+      await openLight(page, 'Shelf');
+      await page.waitForTimeout(500);
+      await close(page);
+      await expect(page.locator('hue-room-dialog')).toHaveCount(0);
+      await tile(page).locator('.icon').click();
+      await expect(tile(page).locator('.state')).toHaveText('Off');
+      await openRoom(page);
+      await expect(arrow(page)).toHaveCount(0);
+    });
+  }
 });
 
 test.describe('Unusual rooms', () => {
