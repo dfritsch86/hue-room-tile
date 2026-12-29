@@ -1,0 +1,18 @@
+name: Validate
+
+# Checks that the repository meets the requirements of HACS and the Marketplace.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: plugin

@@ -1,5 +1,5 @@
 {
   "name": "Hue Room Tile",
   "filename": "hue-room-tile.js",
-  "render_readme": true
+  "homeassistant": "2026.8.0"
 }

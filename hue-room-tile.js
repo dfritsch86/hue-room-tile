@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -58,21 +58,21 @@
 
   // Everything the cards show, from the Hue room entity alone: its lights are in the entity's
   // entity_id attribute, its scenes belong to the same device.
-  function readRoom(hass, entityId) {
-    const group = hass.states[entityId];
+  function readRoom({ states, entities }, entityId) {
+    const group = states[entityId];
     if (!group) return { error: `Entity not found: ${entityId}` };
     if (!group.attributes.is_hue_group) return { error: `${entityId} is not a Hue room or zone` };
     const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true });
-    const lights = [...(group.attributes.entity_id || [])].map((id) => hass.states[id]).filter(Boolean).sort(byName);
-    const device = hass.entities[entityId] && hass.entities[entityId].device_id;
+    const lights = [...(group.attributes.entity_id || [])].map((id) => states[id]).filter(Boolean).sort(byName);
+    const device = entities[entityId] && entities[entityId].device_id;
     const own = device
-      ? Object.values(hass.entities).filter((e) => e.device_id === device && !e.hidden && hass.states[e.entity_id])
+      ? Object.values(entities).filter((e) => e.device_id === device && !e.hidden && states[e.entity_id])
       : [];
     // Hue's own "active scene" of the room, which knows when a scene no longer applies.
     const select = own.find((e) => e.entity_id.startsWith('select.'));
-    const activeName = select && hass.states[select.entity_id].state;
+    const activeName = select && states[select.entity_id].state;
     const scenes = own.filter((e) => e.entity_id.startsWith('scene.')).map((e) => {
-      const st = hass.states[e.entity_id];
+      const st = states[e.entity_id];
       const name = st.attributes.name || nameOf(st);
       return {
         id: e.entity_id,
@@ -88,18 +88,59 @@
     return { group, lights, scenes, on, dimmed, average, select: select && select.entity_id };
   }
 
-  // The room selection of the card editor: only Hue rooms and zones. A selector can't filter by
-  // attribute and the form gets no hass, so list them from the page's own.
-  function roomField() {
-    const app = document.querySelector('home-assistant');
-    const states = app && app.hass ? Object.values(app.hass.states) : [];
-    const rooms = states.filter((st) => st.entity_id.startsWith('light.') && st.attributes.is_hue_group).map((st) => st.entity_id);
-    const filter = { domain: 'light', integration: 'hue' };
-    return { name: 'entity', required: true, selector: { entity: rooms.length ? { include_entities: rooms } : { filter } } };
+  // The few words Home Assistant has no translation for. Everything else comes from it.
+  const TEXT = {
+    en: { scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
+      room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights' },
+    de: { scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
+      room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen' },
+    es: { scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
+      room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces' },
+    fr: { scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
+      room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes' },
+    it: { scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
+      room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci' },
+    nl: { scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
+      room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen' },
+  };
+  const textFor = (language) => TEXT[(language || 'en').split('-')[0]] || TEXT.en;
+  // The editor form gets no data, but Home Assistant sets the page's language.
+  const editorText = () => textFor(document.documentElement.lang);
+
+  function percent(value, language) {
+    try {
+      return new Intl.NumberFormat(language, { style: 'percent' }).format(value / 100);
+    } catch (err) {
+      return `${value}%`;
+    }
   }
 
-  // Undefined keeps Home Assistant's own, translated label.
-  const roomLabel = (field) => (field.name === 'entity' ? 'Hue room or zone' : undefined);
+  // The parts of Home Assistant's data the cards subscribe to, by the key of their context:
+  // https://developers.home-assistant.io/docs/frontend/data#available-contexts
+  const CONTEXTS = {
+    states: 'states',
+    entities: 'entities',
+    formatters: 'hassFormatters',
+    api: 'hassApi',
+    i18n: 'hassInternationalization',
+  };
+
+  // The editor form. Hue gives the devices of its rooms and zones the model "Room" or "Zone".
+  function configForm(extra = []) {
+    const text = editorText();
+    const filter = ['Room', 'Zone'].map((model) => ({ domain: 'light', integration: 'hue', device: { model } }));
+    return {
+      schema: [
+        { name: 'entity', required: true, selector: { entity: { filter } } },
+        { name: 'name', selector: { entity_name: {} }, context: { entity: 'entity' } },
+        { name: 'icon', selector: { icon: {} }, context: { icon_entity: 'entity' } },
+        ...extra,
+      ],
+      // Undefined keeps Home Assistant's own, translated label.
+      computeLabel: (field) => (field.name === 'entity' ? text.room : undefined),
+      computeHelper: (field) => (field.name === 'tap_action' ? text.tap : undefined),
+    };
+  }
 
   // The slider and the switch are Home Assistant's own elements. It loads them on demand, so
   // ask for the tile features that use them.
@@ -112,6 +153,13 @@
         }
       }).catch(() => { controls = undefined; });
     }
+  }
+
+  // Home Assistant's elements are not an official interface. If an update removes one, use the
+  // browser's own control instead.
+  function replaceIfMissing(tag, replace) {
+    if (customElements.get(tag)) return;
+    setTimeout(() => { if (!customElements.get(tag)) replace(); }, 10000);
   }
 
   const STYLE = `
@@ -139,6 +187,9 @@
       --control-slider-background-opacity: .2; --control-slider-thickness: 36px; --control-slider-border-radius: 12px; }
     ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
+    input { flex: none; margin: 0; accent-color: var(--color); }
+    input[type=range] { width: var(--control); }
+    input[type=checkbox] { width: 22px; height: 22px; }
     h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--secondary-text-color); }
     /* The circles line up with the icons of the rows; a label may be wider than its circle. */
     .scenes { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 12px 28px; }
@@ -175,26 +226,46 @@
       this.root.append(this.icon, this.info);
       if (onLevel) {
         this.slider = el('ha-control-slider', '', { min: 1, max: 100, step: 1, unit: '%' });
-        this.slider.addEventListener('slider-moved', (ev) => {
-          this.moving = ev.detail.value !== undefined;
-          if (this.moving) this.state.textContent = `${Math.round(ev.detail.value)}%`;
-        });
-        this.slider.addEventListener('value-changed', (ev) => {
-          this.moving = false;
-          const value = Number(ev.detail.value);
-          if (!value) return;
-          // Keep the chosen value until the lights have reported theirs.
-          this.held = value;
-          clearTimeout(this.timer);
-          this.timer = setTimeout(() => { this.held = undefined; if (this.last) this.update(this.last); }, 2500);
-          onLevel(value);
-        });
+        this.slider.addEventListener('slider-moved', (ev) => this._moved(ev.detail.value));
+        this.slider.addEventListener('value-changed', (ev) => this._chosen(Number(ev.detail.value), onLevel));
         this.root.append(this.slider);
+        replaceIfMissing('ha-control-slider', () => {
+          const range = el('input', '', { type: 'range', min: 1, max: 100, step: 1 });
+          range.addEventListener('input', () => this._moved(Number(range.value)));
+          range.addEventListener('change', () => this._chosen(Number(range.value), onLevel));
+          this._swap('slider', range);
+        });
       } else if (onSwitch) {
         this.toggle = el('ha-control-switch');
         this.toggle.addEventListener('change', () => onSwitch(this.toggle.checked));
         this.root.append(this.toggle);
+        replaceIfMissing('ha-control-switch', () => {
+          const box = el('input', '', { type: 'checkbox' });
+          box.addEventListener('change', () => onSwitch(box.checked));
+          this._swap('toggle', box);
+        });
       }
+    }
+
+    _moved(value) {
+      this.moving = value !== undefined;
+      if (this.moving && this.last) this.state.textContent = this.last.percent(Math.round(value));
+    }
+
+    _chosen(value, onLevel) {
+      this.moving = false;
+      if (!value) return;
+      // Keep the chosen value until the lights have reported theirs.
+      this.held = value;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => { this.held = undefined; if (this.last) this.update(this.last); }, 2500);
+      onLevel(value);
+    }
+
+    _swap(key, control) {
+      this[key].replaceWith(control);
+      this[key] = control;
+      if (this.last) this.update(this.last);
     }
 
     update(v) {
@@ -209,12 +280,15 @@
       if (this.slider) {
         this.slider.disabled = !!v.gone;
         this.slider.label = v.name;
+        this.slider.ariaLabel = v.name;
         this.slider.showHandle = !!v.on;
-        if (!this.moving) this.slider.value = this.held !== undefined ? this.held : (v.on ? v.level : undefined);
+        const level = this.held !== undefined ? this.held : (v.on ? v.level : undefined);
+        if (!this.moving) this.slider.value = level === undefined && this.slider.type === 'range' ? 1 : level;
       }
       if (this.toggle) {
         this.toggle.disabled = !!v.gone;
         this.toggle.label = v.name;
+        this.toggle.ariaLabel = v.name;
         this.toggle.checked = !!v.on;
       }
     }
@@ -229,19 +303,33 @@
       }
       this._config = config;
       this._shape = undefined;
-      if (this._hass) this._update();
+      this._update();
     }
 
-    set hass(hass) {
-      const old = this._hass;
-      this._hass = hass;
-      if (!this._config) return;
-      const changed = !old || !this._watch || old.entities !== hass.entities ||
-        this._watch.some((id) => old.states[id] !== hass.states[id]);
-      if (changed) this._update();
+    connectedCallback() {
+      this._data = {};
+      this._stop = {};
+      for (const [key, context] of Object.entries(CONTEXTS)) {
+        const event = new Event('context-request', { bubbles: true, composed: true, cancelable: true });
+        event.context = context;
+        event.subscribe = true;
+        event.callback = (value, unsubscribe) => {
+          this._stop[key] = unsubscribe;
+          const old = this._data[key];
+          this._data[key] = value;
+          // Of all states, only those of this room matter.
+          if (key === 'api' && old) return;
+          if (key === 'states' && old && value && this._watch && !this._watch.some((id) => old[id] !== value[id])) return;
+          this._update();
+        };
+        this.dispatchEvent(event);
+      }
     }
 
-    get hass() { return this._hass; }
+    disconnectedCallback() {
+      for (const stop of Object.values(this._stop)) if (stop) stop();
+      this._stop = {};
+    }
 
     static getStubConfig(hass) {
       const room = Object.values(hass.states).find((st) => st.attributes.is_hue_group);
@@ -249,12 +337,17 @@
     }
 
     _update() {
-      const room = readRoom(this._hass, this._config.entity);
+      const data = this._data;
+      if (!this._config || !data || !Object.keys(CONTEXTS).every((key) => data[key])) return;
+      const { language } = data.i18n;
+      this._text = textFor(language);
+      this._percent = (value) => percent(value, language);
+      const room = readRoom(data, this._config.entity);
       this._room = room;
       this._watch = room.error ? [this._config.entity]
         : [this._config.entity, room.select, ...room.lights.map((l) => l.entity_id), ...room.scenes.map((s) => s.id)].filter(Boolean);
       loadControls(this._config.entity);
-      const shape = room.error || JSON.stringify([room.lights.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id)]);
+      const shape = room.error || JSON.stringify([language, room.lights.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id)]);
       if (shape !== this._shape) {
         this._shape = shape;
         if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -268,7 +361,7 @@
 
     _call(domain, service, data) {
       this.dispatchEvent(new CustomEvent('haptic', { detail: 'light', bubbles: true, composed: true }));
-      this._hass.callService(domain, service, data);
+      this._data.api.callService(domain, service, data);
     }
 
     _switch(id, on) {
@@ -305,7 +398,7 @@
 
     _fillRoom(row, room, name, icon) {
       const { group, lights, on, average } = room;
-      const off = isGone(group) ? this._hass.formatEntityState(group) : this._hass.formatEntityState(group, 'off');
+      const off = isGone(group) ? this._data.formatters.formatEntityState(group) : this._data.formatters.formatEntityState(group, 'off');
       row.update({
         color: colorOf(on.length ? group : undefined),
         icon,
@@ -313,69 +406,71 @@
         gone: isGone(group),
         on: on.length > 0,
         level: average,
-        state: on.length ? `${on.length} of ${lights.length} on${average ? ` · ${average}%` : ''}` : off,
+        percent: this._percent,
+        state: on.length
+          ? this._text.on.replace('{n}', on.length).replace('{m}', lights.length) + (average ? ` · ${this._percent(average)}` : '')
+          : off,
       });
     }
 
+    // The name of the editor: a text, or a choice of entity, device, area and floor name.
+    _name() {
+      return this._data.formatters.formatEntityName(this._room.group, this._config.name || undefined);
+    }
+
     _roomIcon() {
-      const reg = this._hass.entities[this._config.entity] || {};
+      const reg = this._data.entities[this._config.entity] || {};
       return this._config.icon || reg.icon || this._room.group.attributes.icon || 'mdi:lightbulb-group';
     }
   }
 
   // The big card in Home Assistant's own dialog, the one that also shows the details of an
-  // entity. Home Assistant opens it (see _openLights), keeps `hass` current and closes it with
-  // the back button.
+  // entity. Home Assistant creates it with `params` (see _openLights), closes it with the back
+  // button and forgets it once it is closed.
   class HueRoomDialog extends HTMLElement {
-    set hass(hass) {
-      this._hass = hass;
-      if (this._card) this._card.hass = hass;
+    constructor() {
+      super();
+      this.dialogNext = true;
+      this.params = undefined;
     }
 
-    showDialog({ entity, title, icon }) {
-      if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
-      this._card = el('hue-room-lights');
-      this._card.setConfig({ entity, icon });
-      this._card.hass = this._hass;
-      const dialog = this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
-      dialog.append(this._card);
-      dialog.addEventListener('closed', (ev) => {
-        if (ev.target !== dialog) return;
-        dialog.remove();
-        if (this._dialog !== dialog) return;
-        this._dialog = this._card = undefined;
-        this.dispatchEvent(new CustomEvent('dialog-closed', { detail: { dialog: this.localName }, bubbles: true, composed: true }));
+    connectedCallback() {
+      if (this._dialog || !this.params) return;
+      const { entity, title, icon } = this.params;
+      const card = el('hue-room-lights');
+      card.setConfig({ entity, icon });
+      this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
+      this._dialog.append(card);
+      this._dialog.addEventListener('closed', (ev) => {
+        if (ev.target !== this._dialog) return;
+        this._closed();
+        this.remove();
       });
-      this.shadowRoot.replaceChildren(el('style', '', { textContent: DIALOG_STYLE }), dialog);
-      dialog.open = true;
+      this.attachShadow({ mode: 'open' }).append(el('style', '', { textContent: DIALOG_STYLE }), this._dialog);
+      this._dialog.open = true;
+    }
+
+    disconnectedCallback() { this._closed(); }
+
+    _closed() {
+      if (this._told) return;
+      this._told = true;
+      this.dispatchEvent(new CustomEvent('dialog-closed', { detail: { dialog: this.localName }, bubbles: true, composed: true }));
+    }
+
+    closeDialog() {
+      if (this._dialog) this._dialog.open = false;
+      return true;
     }
 
     // card-mod calls these on every dialog, because Home Assistant's own ones have them.
     requestUpdate() {}
 
     get updateComplete() { return Promise.resolve(true); }
-
-    closeDialog() {
-      if (this._dialog) this._dialog.open = false;
-      return true;
-    }
   }
 
   class HueRoomTile extends HueRoomBase {
-    static getConfigForm() {
-      return {
-        schema: [
-          roomField(),
-          { type: 'grid', name: '', schema: [
-            { name: 'name', selector: { text: {} } },
-            { name: 'icon', selector: { icon: {} } },
-          ] },
-          { name: 'tap_action', selector: { ui_action: {} } },
-        ],
-        computeLabel: roomLabel,
-        computeHelper: (field) => (field.name === 'tap_action' ? 'Default: opens the pop-up with scenes and lights' : undefined),
-      };
-    }
+    static getConfigForm() { return configForm([{ name: 'tap_action', selector: { ui_action: {} } }]); }
 
     getCardSize() { return 1; }
 
@@ -405,7 +500,7 @@
           dialogImport: () => customElements.whenDefined('hue-room-dialog'),
           dialogParams: {
             entity: this._config.entity,
-            title: this._config.name || nameOf(this._room.group),
+            title: this._name(),
             icon: this._config.icon,
           },
         },
@@ -415,27 +510,16 @@
     }
 
     _fill(room) {
-      this._fillRoom(this._row, room, this._config.name || nameOf(room.group), this._roomIcon());
+      this._fillRoom(this._row, room, this._name(), this._roomIcon());
     }
   }
 
   class HueRoomLights extends HueRoomBase {
-    static getConfigForm() {
-      return {
-        schema: [
-          roomField(),
-          { type: 'grid', name: '', schema: [
-            { name: 'name', selector: { text: {} } },
-            { name: 'icon', selector: { icon: {} } },
-          ] },
-        ],
-        computeLabel: roomLabel,
-      };
-    }
+    static getConfigForm() { return configForm(); }
 
     getCardSize() { return this._room && !this._room.error ? 4 + this._room.lights.length : 6; }
 
-    getGridOptions() { return { columns: 12, rows: 'auto', min_columns: 6 }; }
+    getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
     _build(card, room) {
       card.classList.add('plain');
@@ -453,23 +537,23 @@
       if (this._scenes.length) {
         this._sceneBox = el('div', 'scenes');
         this._sceneBox.append(...this._scenes.map((s) => s.button));
-        card.append(el('h3', '', { textContent: 'Scenes' }), this._sceneBox);
+        card.append(el('h3', '', { textContent: this._text.scenes }), this._sceneBox);
       }
       this._lights = room.lights.map((l) => {
         const id = l.entity_id;
         return new Row({
-          onIcon: () => this._switch(id, !isOn(this._hass.states[id])),
+          onIcon: () => this._switch(id, !isOn(this._data.states[id])),
           onInfo: () => this._moreInfo(id),
           ...(isDimmable(l)
             ? { onLevel: (value) => this._call('light', 'turn_on', { entity_id: id, brightness_pct: value }) }
             : { onSwitch: (on) => this._switch(id, on) }),
         });
       });
-      card.append(el('h3', '', { textContent: 'Lights' }), ...this._lights.map((r) => r.root));
+      card.append(el('h3', '', { textContent: this._text.lights }), ...this._lights.map((r) => r.root));
     }
 
     _fill(room) {
-      this._fillRoom(this._row, room, this._config.name || 'All lights', this._roomIcon());
+      this._fillRoom(this._row, room, this._config.name ? this._name() : this._text.all, this._roomIcon());
       if (this._scenes.length) this._sceneBox.style.setProperty('--color', colorOf(room.group));
       room.scenes.forEach((s, i) => {
         const { button, icon, label } = this._scenes[i];
@@ -481,7 +565,7 @@
       });
       room.lights.forEach((l, i) => {
         const dim = isDimmable(l);
-        const reg = this._hass.entities[l.entity_id] || {};
+        const reg = this._data.entities[l.entity_id] || {};
         const level = isOn(l) && dim && l.attributes.brightness ? pct(l) : undefined;
         this._lights[i].update({
           color: colorOf(l),
@@ -490,7 +574,8 @@
           gone: isGone(l),
           on: isOn(l),
           level,
-          state: level ? `${level}%` : this._hass.formatEntityState(l),
+          percent: this._percent,
+          state: level ? this._percent(level) : this._data.formatters.formatEntityState(l),
         });
       });
     }

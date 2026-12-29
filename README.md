@@ -1,46 +1,66 @@
 # Hue Room Tile
 
-Two Home Assistant dashboard cards for a Philips Hue room or zone, in the look of Home Assistant's own tiles.
+Control a Philips Hue room from one small tile that looks like it belongs to Home Assistant. Switch the room on or off, dim it, and tap its name for a pop-up with the scenes and every light. Pick the room and you are done: its lights and scenes come from Hue.
 
-- **`custom:hue-room-tile`**: one row with the room's name, how many lights are on, and a brightness slider. A tap on the name opens the whole room in Home Assistant's own dialog.
-- **`custom:hue-room-lights`**: what that dialog shows, as a card of its own: the room's brightness, its scenes and every light.
+![The tile of a living room: icon, name, 4 of 6 lights on, brightness slider](https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/tile-light.png)
 
-Both only need the Hue room entity. Its lights and scenes come from Hue, so there is nothing to include or exclude. No other custom card is needed.
+| Light | Dark |
+| --- | --- |
+| ![The pop-up with scenes and lights](https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/popup-light.png) | ![The pop-up in dark mode](https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/popup-dark.png) |
+
+- Follows your theme, in light and dark mode
+- Dims only the lights that are on, and keeps their proportions
+- Shows which scene is active
+- Set up in the visual editor, no YAML needed
+- Needs no other custom card
+
+## Requirements
+
+- Home Assistant 2026.8 or newer (tested with 2026.12)
+- The [Philips Hue integration](https://www.home-assistant.io/integrations/hue/) with a bridge that uses the V2 API
 
 ## Installation
 
-In Home Assistant, open **Settings > Marketplace**, choose **Add from link** and enter `https://github.com/dfritsch86/hue-room-tile`. Then install **Hue Room Tile** and reload the page.
+[![Open this repository in your Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dfritsch86&repository=hue-room-tile&category=plugin)
+
+Or by hand: open **Settings > Marketplace**, choose **Add from link** and enter `https://github.com/dfritsch86/hue-room-tile`. Then install **Hue Room Tile** and reload the page.
 
 ## Usage
 
+Add a card to your dashboard, choose **Hue Room Tile** and pick a room or zone. In YAML:
+
 ```yaml
 type: custom:hue-room-tile
-entity: light.bedroom
-name: Bedroom           # optional
-icon: mdi:bed           # optional
+entity: light.living_room
 ```
 
-Add a `tap_action` to do something else on a tap on the name.
+| Option | Description |
+| --- | --- |
+| `entity` | **Required.** The light that the Hue integration creates for a room or zone |
+| `name` | A text, or a combination of entity, device, area and floor name |
+| `icon` | An icon instead of the room's own |
+| `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
+
+### The content of the pop-up as a card
+
+**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name` and `icon`.
 
 ```yaml
 type: custom:hue-room-lights
-entity: light.bedroom
-name: All lights        # optional
-icon: mdi:bed           # optional
+entity: light.living_room
 ```
-
-`entity` is the light that the Hue integration creates for a room or zone. It has the attribute `is_hue_group: true`.
 
 ## How it behaves
 
-- **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light.
-- **Name**: opens the room's dialog (small card) or the light's details.
-- **Room slider**: only changes lights that are on and keeps their proportions. If no light is on, it switches on the whole room at that brightness.
+- **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off.
+- **Name**: opens the pop-up (tile) or the light's details (pop-up).
+- **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette.
+- **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.
 
-The dialog, the slider and the switch are Home Assistant's own elements. They are not an official interface for custom cards, so an update of Home Assistant can require an update of this card.
+The pop-up, the slider and the switch are Home Assistant's own elements. They are not an official interface for custom cards. If an update removes them, the card falls back to the light's details and to plain browser controls.
 
-Tested with Home Assistant 2026.12 and a Hue bridge that uses the V2 API.
+Something not working? Please [open an issue](https://github.com/dfritsch86/hue-room-tile/issues).
 
 ## License
 
