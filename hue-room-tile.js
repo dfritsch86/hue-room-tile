@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.1';
+  const VERSION = '0.8.2';
 
   // ---------------------------------------------------------------- helpers
 
@@ -339,6 +339,9 @@
     @starting-style { .bubble:popover-open { opacity: 0; } }
     /* Warm to cold white, like the tile feature of Home Assistant. */
     .fold { margin-top: 8px; }
+    /* The symbol for whites in Home Assistant's light details. */
+    .wheel { box-sizing: border-box; width: 24px; height: 24px; margin-inline-end: 10px; border-radius: 50%; border: 1px solid var(--divider-color);
+      background: border-box linear-gradient(0, rgb(166, 209, 255) 0%, white 50%, rgb(255, 160, 0) 100%); }
     ha-control-slider.whites { display: block; width: 100%; margin: 4px 0 12px; --control-slider-color: var(--color); --control-slider-background: linear-gradient(to right, var(--whites));
       --control-slider-background-opacity: 1; --control-slider-inset-shadow: inset 0 1px 3px rgba(0, 0, 0, .08); }
     ha-control-slider.whites:dir(rtl) { --control-slider-background: linear-gradient(to left, var(--whites)); }
@@ -535,7 +538,7 @@
     constructor(onKelvin) {
       this.root = el('ha-expansion-panel', 'fold', { outlined: true });
       this.slider = el('ha-control-slider', 'whites', { mode: 'cursor', unit: 'K' });
-      this.root.append(this.slider);
+      this.root.append(el('span', 'wheel', { slot: 'leading-icon' }), this.slider);
       this.slider.addEventListener('slider-moved', (ev) => {
         this.moving = ev.detail.value !== undefined;
         if (!this.moving) queueMicrotask(() => this.update(this.last));

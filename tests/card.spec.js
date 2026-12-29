@@ -275,6 +275,7 @@ test.describe('Pop-up', () => {
   const white = (page) => popup(page).locator('ha-control-slider.whites');
 
   const unfold = async (page) => {
+    await expect(popup(page).locator('.fold .wheel')).toBeVisible();
     await expect(white(page)).toBeHidden();
     await popup(page).locator('.fold').getByText('Color temperature').click();
     await expect(white(page)).toBeVisible();
@@ -538,7 +539,17 @@ test('The room as a card shows everything on the dashboard', async ({ page }) =>
   await expect(page.locator('hue-room-lights .whites')).toBeVisible();
 });
 
-for (const [language, on, all] of [['de', '4 von 6 an · 62 %', 'Alle Lampen'], ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes'], ['pl', '4 of 6 on · 62%', 'All lights']]) {
+// Texts of the card itself (the last one is from Home Assistant), one line for each language of the card.
+for (const [language, on, all, color] of [
+  ['en', '4 of 6 on · 62%', 'All lights', 'Color temperature'],
+  ['de', '4 von 6 an · 62 %', 'Alle Lampen', 'Farbtemperatur'],
+  ['es', '4 de 6 encendidas · 62 %', 'Todas las luces', 'Temperatura del color'],
+  ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes', 'Température de couleur'],
+  ['it', '4 di 6 accese · 62%', 'Tutte le luci', 'Temperatura colore'],
+  ['nl', '4 van 6 aan · 62%', 'Alle lampen', 'Kleurtemperatuur'],
+  // No texts of the card, so English, next to those of Home Assistant.
+  ['pl', '4 of 6 on · 62%', 'All lights', /./],
+]) {
   test(`Language ${language}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('selectedLanguage', JSON.stringify(value)), language);
     await open(page);
@@ -546,5 +557,6 @@ for (const [language, on, all] of [['de', '4 von 6 an · 62 %', 'Alle Lampen'], 
     await expect.poll(() => text(tile(page).locator('.state'))).toBe(on);
     await openRoom(page);
     await expect(popup(page).locator('.name').first()).toHaveText(all);
+    await expect(popup(page).locator('.fold')).toContainText(color);
   });
 }
