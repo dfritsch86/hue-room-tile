@@ -284,6 +284,8 @@
   const DIALOG_STYLE = `
     ha-adaptive-dialog { --ha-bottom-sheet-height: calc(100dvh - max(var(--safe-area-inset-top), 48px));
       --ha-bottom-sheet-max-height: var(--ha-bottom-sheet-height); }
+    /* Room for the percentage above the first slider, which the scrolling area would cut off. */
+    hue-room-lights { padding-top: 24px; }
   `;
 
   // ---------------------------------------------------------------- one row
