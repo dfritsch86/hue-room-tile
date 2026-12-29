@@ -319,6 +319,9 @@
         });
       } else if (onSwitch) {
         this.toggle = el('ha-control-switch');
+        // The icons that Home Assistant shows on the toggle of a light.
+        this.toggle.append(el('ha-icon', '', { slot: 'icon-on', icon: 'mdi:lightbulb-on' }),
+          el('ha-icon', '', { slot: 'icon-off', icon: 'mdi:lightbulb-off' }));
         this.toggle.addEventListener('change', () => onSwitch(this.toggle.checked));
         this.root.append(this.toggle);
         replaceIfMissing('ha-control-switch', () => {
