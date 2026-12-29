@@ -1,0 +1,21 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 creates a release with the card attached.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the card has the version of the tag
+        run: grep -qF "const VERSION = '${GITHUB_REF_NAME#v}';" hue-room-tile.js
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" hue-room-tile.js --verify-tag --generate-notes

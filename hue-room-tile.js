@@ -1,0 +1,424 @@
+/*!
+ * Hue Room Tile for Home Assistant
+ * Two cards for a Philips Hue room or zone, in the look of Home Assistant's own tiles:
+ *   custom:hue-room-tile    one row: icon (on/off), name, brightness slider
+ *   custom:hue-room-lights  the whole room: brightness, scenes and every light
+ * No dependencies, no build step. MIT license.
+ */
+(() => {
+  'use strict';
+
+  const VERSION = '0.1.0';
+
+  // ---------------------------------------------------------------- helpers
+
+  const el = (tag, cls, props) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return Object.assign(node, props);
+  };
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const isOn = (st) => !!st && st.state === 'on';
+  const isGone = (st) => !st || st.state === 'unavailable';
+  const isDimmable = (st) => (st.attributes.supported_color_modes || []).some((m) => m !== 'onoff');
+  const pct = (st) => clamp(Math.round((st.attributes.brightness || 0) / 2.55), 1, 100);
+  const nameOf = (st) => st.attributes.friendly_name || st.entity_id;
+
+  // The color of a light as Home Assistant's own tiles show it: pale colors get more
+  // saturation, whites get a little darker, so that both stay visible on a white card.
+  function tileRgb(st) {
+    const rgb = st.attributes.rgb_color;
+    if (!rgb) return null;
+    const max = Math.max(...rgb);
+    const min = Math.min(...rgb);
+    const sat = max ? (max - min) / max : 0;
+    if (sat >= 0.4) return rgb;
+    if (sat < 0.1) return rgb.map((c) => Math.round((c / (max || 1)) * 225));
+    return rgb.map((c) => Math.round(max - ((max - c) / (max - min)) * 0.4 * max));
+  }
+
+  function colorOf(st) {
+    if (!isOn(st)) return 'var(--state-inactive-color, #9e9e9e)';
+    const rgb = tileRgb(st);
+    return rgb ? `rgb(${rgb.join(',')})` : 'var(--state-light-active-color, var(--amber-color, #ffc107))';
+  }
+
+  // New brightness (in %) for lights that are on, so that their average becomes `target` and
+  // they keep their proportions. A light that reaches 100 % stops there, the others go on.
+  function scaleBrightness(levels, target) {
+    const average = (f) => levels.reduce((sum, b) => sum + clamp(b * f, 1, 100), 0) / levels.length;
+    let low = 0;
+    let high = 100 / Math.min(...levels);
+    for (let i = 0; i < 40; i++) {
+      const mid = (low + high) / 2;
+      if (average(mid) < target) low = mid; else high = mid;
+    }
+    return levels.map((b) => Math.round(clamp(b * high, 1, 100)));
+  }
+
+  // Everything the cards show, from the Hue room entity alone: its lights are in the entity's
+  // entity_id attribute, its scenes belong to the same device.
+  function readRoom(hass, entityId) {
+    const group = hass.states[entityId];
+    if (!group) return { error: `Entity not found: ${entityId}` };
+    if (!group.attributes.is_hue_group) return { error: `${entityId} is not a Hue room or zone` };
+    const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true });
+    const lights = [...(group.attributes.entity_id || [])].map((id) => hass.states[id]).filter(Boolean).sort(byName);
+    const device = hass.entities[entityId] && hass.entities[entityId].device_id;
+    const own = device
+      ? Object.values(hass.entities).filter((e) => e.device_id === device && !e.hidden && hass.states[e.entity_id])
+      : [];
+    // Hue's own "active scene" of the room, which knows when a scene no longer applies.
+    const select = own.find((e) => e.entity_id.startsWith('select.'));
+    const activeName = select && hass.states[select.entity_id].state;
+    const scenes = own.filter((e) => e.entity_id.startsWith('scene.')).map((e) => {
+      const st = hass.states[e.entity_id];
+      const name = st.attributes.name || nameOf(st);
+      return {
+        id: e.entity_id,
+        name,
+        icon: e.icon || st.attributes.icon || 'mdi:palette',
+        gone: isGone(st),
+        active: isOn(group) && (st.attributes.is_active === true || name === activeName),
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const on = lights.filter(isOn);
+    const dimmed = on.filter((st) => isDimmable(st) && st.attributes.brightness);
+    const average = dimmed.length ? Math.round(dimmed.reduce((sum, st) => sum + pct(st), 0) / dimmed.length) : 0;
+    return { group, lights, scenes, on, dimmed, average, select: select && select.entity_id };
+  }
+
+  // The slider and the switch are Home Assistant's own elements. It loads them on demand, so
+  // ask for the tile features that use them.
+  let controls;
+  function loadControls(entity) {
+    if (!controls && window.loadCardHelpers) {
+      controls = window.loadCardHelpers().then((helpers) => {
+        for (const type of ['light-brightness', 'toggle']) {
+          helpers.createCardElement({ type: 'tile', entity, features: [{ type }] });
+        }
+      }).catch(() => { controls = undefined; });
+    }
+  }
+
+  const STYLE = `
+    :host { display: block; }
+    ha-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
+    ha-card.plain { height: auto; background: none; border: none; box-shadow: none; border-radius: 0; gap: 12px; }
+    .row { display: flex; align-items: center; gap: 10px; min-height: 42px; min-width: 0; --control: calc(50% - 4px); }
+    ha-card:not(.plain) .row { min-height: 54px; padding: 0 10px; --control: calc(50% - 10px); }
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+      -webkit-tap-highlight-color: transparent; }
+    button:disabled { cursor: default; opacity: .5; }
+    button:focus-visible { outline: 2px solid var(--color); outline-offset: 2px; }
+    .icon { position: relative; flex: none; width: 36px; height: 36px; border-radius: 50%; display: flex;
+      align-items: center; justify-content: center; color: var(--color); transition: transform .18s ease-in-out; }
+    .icon::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--color); opacity: .2; }
+    .icon::after { content: ''; position: absolute; inset: -6px; }
+    .icon:active:not(:disabled), .scene:active:not(:disabled) .dot { transform: scale(1.12); }
+    .info { flex: 1; min-width: 0; min-height: 42px; text-align: start; border-radius: 8px; display: flex;
+      flex-direction: column; justify-content: center; }
+    .info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary-text-color); }
+    .name { font-size: 14px; font-weight: 500; line-height: 1.6; letter-spacing: .1px; }
+    .state { font-size: 12px; line-height: 1.2; letter-spacing: .4px; }
+    ha-control-slider, ha-control-switch { flex: none; width: var(--control); }
+    ha-control-slider { --control-slider-color: var(--color); --control-slider-background: var(--color);
+      --control-slider-background-opacity: .2; --control-slider-thickness: 36px; --control-slider-border-radius: 12px; }
+    ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
+      --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
+    h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--secondary-text-color); }
+    .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px 8px; }
+    .scene { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+      font-size: 12px; line-height: 1.2; letter-spacing: .2px; color: var(--primary-text-color); }
+    .dot { position: relative; width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center;
+      justify-content: center; color: var(--state-inactive-color, #9e9e9e); transition: transform .18s ease-in-out; }
+    .dot::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; opacity: .2; }
+    .dot ha-icon { position: relative; }
+    .scene.active { font-weight: 500; }
+    .scene.active .dot { background: var(--color); color: #fff; }
+    .scene.active .dot::before { opacity: 0; }
+    .scene span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .error { padding: 16px; color: var(--error-color); }
+  `;
+
+  // ---------------------------------------------------------------- one row
+
+  // Icon button, name with state, and a slider or a switch. The elements stay in place and only
+  // their values change, so an update never interrupts a finger on the slider.
+  class Row {
+    constructor({ onIcon, onInfo, onLevel, onSwitch }) {
+      this.root = el('div', 'row');
+      this.icon = el('button', 'icon', { type: 'button', onclick: onIcon });
+      this.icon.append(this.haIcon = el('ha-icon'));
+      this.info = el('button', 'info', { type: 'button', onclick: onInfo });
+      this.info.append(this.name = el('span', 'name'), this.state = el('span', 'state'));
+      this.root.append(this.icon, this.info);
+      if (onLevel) {
+        this.slider = el('ha-control-slider', '', { min: 1, max: 100, step: 1, unit: '%' });
+        this.slider.addEventListener('slider-moved', (ev) => {
+          this.moving = ev.detail.value !== undefined;
+          if (this.moving) this.state.textContent = `${Math.round(ev.detail.value)}%`;
+        });
+        this.slider.addEventListener('value-changed', (ev) => {
+          this.moving = false;
+          const value = Number(ev.detail.value);
+          if (!value) return;
+          // Keep the chosen value until the lights have reported theirs.
+          this.held = value;
+          clearTimeout(this.timer);
+          this.timer = setTimeout(() => { this.held = undefined; if (this.last) this.update(this.last); }, 2500);
+          onLevel(value);
+        });
+        this.root.append(this.slider);
+      } else if (onSwitch) {
+        this.toggle = el('ha-control-switch');
+        this.toggle.addEventListener('change', () => onSwitch(this.toggle.checked));
+        this.root.append(this.toggle);
+      }
+    }
+
+    update(v) {
+      this.last = v;
+      this.root.style.setProperty('--color', v.color);
+      this.haIcon.icon = v.icon;
+      this.name.textContent = v.name;
+      this.icon.disabled = !!v.gone;
+      this.icon.setAttribute('aria-pressed', String(!!v.on));
+      this.icon.setAttribute('aria-label', v.name);
+      if (!this.moving) this.state.textContent = v.state;
+      if (this.slider) {
+        this.slider.disabled = !!v.gone;
+        this.slider.label = v.name;
+        this.slider.showHandle = !!v.on;
+        if (!this.moving) this.slider.value = this.held !== undefined ? this.held : (v.on ? v.level : undefined);
+      }
+      if (this.toggle) {
+        this.toggle.disabled = !!v.gone;
+        this.toggle.label = v.name;
+        this.toggle.checked = !!v.on;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- the cards
+
+  class HueRoomBase extends HTMLElement {
+    setConfig(config) {
+      if (!config || typeof config.entity !== 'string' || !config.entity.startsWith('light.')) {
+        throw new Error('Set entity to a Hue room, for example light.living_room');
+      }
+      this._config = config;
+      this._shape = undefined;
+      if (this._hass) this._update();
+    }
+
+    set hass(hass) {
+      const old = this._hass;
+      this._hass = hass;
+      if (!this._config) return;
+      const changed = !old || !this._watch || old.entities !== hass.entities ||
+        this._watch.some((id) => old.states[id] !== hass.states[id]);
+      if (changed) this._update();
+    }
+
+    get hass() { return this._hass; }
+
+    static getStubConfig(hass) {
+      const room = Object.values(hass.states).find((st) => st.attributes.is_hue_group);
+      return { entity: room ? room.entity_id : '' };
+    }
+
+    _update() {
+      const room = readRoom(this._hass, this._config.entity);
+      this._room = room;
+      this._watch = room.error ? [this._config.entity]
+        : [this._config.entity, room.select, ...room.lights.map((l) => l.entity_id), ...room.scenes.map((s) => s.id)].filter(Boolean);
+      loadControls(this._config.entity);
+      const shape = room.error || JSON.stringify([room.lights.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id)]);
+      if (shape !== this._shape) {
+        this._shape = shape;
+        if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+        const card = el('ha-card');
+        if (room.error) card.append(el('div', 'error', { textContent: room.error }));
+        else this._build(card, room);
+        this.shadowRoot.replaceChildren(el('style', '', { textContent: STYLE }), card);
+      }
+      if (!room.error) this._fill(room);
+    }
+
+    _call(domain, service, data) {
+      this.dispatchEvent(new CustomEvent('haptic', { detail: 'light', bubbles: true, composed: true }));
+      this._hass.callService(domain, service, data);
+    }
+
+    _switch(id, on) {
+      this._call('light', on ? 'turn_on' : 'turn_off', { entity_id: id });
+    }
+
+    _moreInfo(entityId) {
+      this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true }));
+    }
+
+    // Lights that are on keep their proportions and lights that are off stay off. With no light
+    // on there is nothing to keep, so the whole room comes on at the chosen brightness.
+    _setRoomLevel(target) {
+      const { group, dimmed, on } = this._room;
+      if (!on.length) {
+        this._call('light', 'turn_on', { entity_id: group.entity_id, brightness_pct: target });
+        return;
+      }
+      if (!dimmed.length) return;
+      const byLevel = new Map();
+      scaleBrightness(dimmed.map(pct), target).forEach((level, i) => {
+        byLevel.set(level, [...(byLevel.get(level) || []), dimmed[i].entity_id]);
+      });
+      for (const [level, ids] of byLevel) this._call('light', 'turn_on', { entity_id: ids, brightness_pct: level });
+    }
+
+    _roomRow(onInfo) {
+      return new Row({
+        onIcon: () => this._switch(this._room.group.entity_id, !this._room.on.length),
+        onInfo,
+        onLevel: (value) => this._setRoomLevel(value),
+      });
+    }
+
+    _fillRoom(row, room, name, icon) {
+      const { group, lights, on, average } = room;
+      const off = isGone(group) ? this._hass.formatEntityState(group) : this._hass.formatEntityState(group, 'off');
+      row.update({
+        color: colorOf(on.length ? group : undefined),
+        icon,
+        name,
+        gone: isGone(group),
+        on: on.length > 0,
+        level: average,
+        state: on.length ? `${on.length} of ${lights.length} on${average ? ` · ${average}%` : ''}` : off,
+      });
+    }
+
+    _roomIcon() {
+      const reg = this._hass.entities[this._config.entity] || {};
+      return this._config.icon || reg.icon || this._room.group.attributes.icon || 'mdi:lightbulb-group';
+    }
+  }
+
+  class HueRoomTile extends HueRoomBase {
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: 'entity', required: true, selector: { entity: { filter: { domain: 'light', integration: 'hue' } } } },
+          { type: 'grid', name: '', schema: [
+            { name: 'name', selector: { text: {} } },
+            { name: 'icon', selector: { icon: {} } },
+          ] },
+          { name: 'tap_action', selector: { ui_action: { default_action: 'more-info' } } },
+        ],
+      };
+    }
+
+    getCardSize() { return 1; }
+
+    getGridOptions() { return { columns: 12, rows: 1, min_columns: 6, min_rows: 1 }; }
+
+    _build(card) {
+      this._row = this._roomRow(() => {
+        const config = { entity: this._config.entity, tap_action: this._config.tap_action || { action: 'more-info' } };
+        this.dispatchEvent(new CustomEvent('hass-action', { detail: { config, action: 'tap' }, bubbles: true, composed: true }));
+      });
+      card.append(this._row.root);
+    }
+
+    _fill(room) {
+      this._fillRoom(this._row, room, this._config.name || nameOf(room.group), this._roomIcon());
+    }
+  }
+
+  class HueRoomLights extends HueRoomBase {
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: 'entity', required: true, selector: { entity: { filter: { domain: 'light', integration: 'hue' } } } },
+          { type: 'grid', name: '', schema: [
+            { name: 'name', selector: { text: {} } },
+            { name: 'icon', selector: { icon: {} } },
+          ] },
+        ],
+      };
+    }
+
+    getCardSize() { return this._room && !this._room.error ? 4 + this._room.lights.length : 6; }
+
+    getGridOptions() { return { columns: 12, rows: 'auto', min_columns: 6 }; }
+
+    _build(card, room) {
+      card.classList.add('plain');
+      this._row = this._roomRow(() => this._moreInfo(this._config.entity));
+      card.append(this._row.root);
+      this._scenes = room.scenes.map((s) => {
+        const button = el('button', 'scene', { type: 'button', onclick: () => this._call('scene', 'turn_on', { entity_id: s.id }) });
+        const dot = el('div', 'dot');
+        const icon = el('ha-icon');
+        const label = el('span');
+        dot.append(icon);
+        button.append(dot, label);
+        return { button, icon, label };
+      });
+      if (this._scenes.length) {
+        this._sceneBox = el('div', 'scenes');
+        this._sceneBox.append(...this._scenes.map((s) => s.button));
+        card.append(el('h3', '', { textContent: 'Scenes' }), this._sceneBox);
+      }
+      this._lights = room.lights.map((l) => {
+        const id = l.entity_id;
+        return new Row({
+          onIcon: () => this._switch(id, !isOn(this._hass.states[id])),
+          onInfo: () => this._moreInfo(id),
+          ...(isDimmable(l)
+            ? { onLevel: (value) => this._call('light', 'turn_on', { entity_id: id, brightness_pct: value }) }
+            : { onSwitch: (on) => this._switch(id, on) }),
+        });
+      });
+      card.append(el('h3', '', { textContent: 'Lights' }), ...this._lights.map((r) => r.root));
+    }
+
+    _fill(room) {
+      this._fillRoom(this._row, room, this._config.name || 'All lights', this._roomIcon());
+      if (this._scenes.length) this._sceneBox.style.setProperty('--color', colorOf(room.group));
+      room.scenes.forEach((s, i) => {
+        const { button, icon, label } = this._scenes[i];
+        button.classList.toggle('active', s.active);
+        button.setAttribute('aria-pressed', String(s.active));
+        button.disabled = s.gone;
+        icon.icon = s.icon;
+        label.textContent = s.name;
+      });
+      room.lights.forEach((l, i) => {
+        const dim = isDimmable(l);
+        const reg = this._hass.entities[l.entity_id] || {};
+        const level = isOn(l) && dim && l.attributes.brightness ? pct(l) : undefined;
+        this._lights[i].update({
+          color: colorOf(l),
+          icon: reg.icon || l.attributes.icon || (dim ? 'mdi:lightbulb' : 'mdi:light-switch'),
+          name: nameOf(l),
+          gone: isGone(l),
+          on: isOn(l),
+          level,
+          state: level ? `${level}%` : this._hass.formatEntityState(l),
+        });
+      });
+    }
+  }
+
+  const cards = [
+    ['hue-room-tile', HueRoomTile, 'Hue Room Tile', 'A Hue room in one row: on/off, brightness and a tap action.'],
+    ['hue-room-lights', HueRoomLights, 'Hue Room Lights', 'A whole Hue room: brightness, scenes and every light. Made for a pop-up.'],
+  ];
+  window.customCards = window.customCards || [];
+  for (const [type, cls, name, description] of cards) {
+    if (customElements.get(type)) continue;
+    customElements.define(type, cls);
+    window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/dfritsch86/hue-room-tile' });
+  }
+  console.info(`%c HUE-ROOM-TILE %c ${VERSION} `, 'color:#fff;background:#f59e0b', 'color:#f59e0b');
+})();
