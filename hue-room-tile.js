@@ -259,6 +259,14 @@
     .paint div + div { --handle: calc(var(--thickness, 36px) / 4 + 4px); inset-inline-end: auto; opacity: 1; border-radius: 12px;
       width: calc(var(--fill, 0) * (100% - var(--handle)) + var(--handle)); transition: width .18s ease-in-out; }
     .moving .paint div + div { transition: none; }
+    /* The percentage while dragging, with the look of the slider's own one. */
+    .bubble { position: fixed; inset: auto; margin: 0; border: 0; padding: .2em .4em; pointer-events: none; user-select: none;
+      transform: translate(-50%, -100%); font-size: 14px; line-height: normal; white-space: nowrap; border-radius: 12px;
+      color: var(--primary-text-color); background: var(--clear-background-color, var(--card-background-color));
+      box-shadow: 0 2px 5px rgba(0, 0, 0, .2); opacity: 0;
+      transition: opacity .18s ease-in-out, display .18s allow-discrete, overlay .18s allow-discrete; }
+    .bubble:popover-open { opacity: 1; }
+    @starting-style { .bubble:popover-open { opacity: 0; } }
     ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
     input { flex: none; margin: 0; accent-color: var(--hue-room-slider-color, var(--color)); }
@@ -284,8 +292,6 @@
   const DIALOG_STYLE = `
     ha-adaptive-dialog { --ha-bottom-sheet-height: calc(100dvh - max(var(--safe-area-inset-top), 48px));
       --ha-bottom-sheet-max-height: var(--ha-bottom-sheet-height); }
-    /* Room for the percentage above the first slider, which the scrolling area would cut off. */
-    hue-room-lights { padding-top: 24px; }
   `;
 
   // ---------------------------------------------------------------- one row
@@ -307,12 +313,21 @@
         this.slider.append(paint);
         this.slider.addEventListener('slider-moved', (ev) => this._moved(ev.detail.value));
         // The slider draws its focus ring in the color that a gradient replaces.
-        this.slider.addEventListener('keyup', () => this.slider.classList.add('keyboard'));
+        for (const type of ['keydown', 'keyup']) {
+          this.slider.addEventListener(type, () => this.slider.classList.add('keyboard'));
+        }
         for (const type of ['pointerdown', 'focusout']) {
           this.slider.addEventListener(type, () => this.slider.classList.remove('keyboard'));
         }
         this.slider.addEventListener('value-changed', (ev) => this._chosen(Number(ev.detail.value), onLevel));
         this.root.append(this.slider);
+        // A scrolling area, like that of a pop-up, cuts off the slider's own percentage. A popover
+        // is drawn above everything.
+        if ('popover' in HTMLElement.prototype) {
+          this.slider.tooltipMode = 'never';
+          this.bubble = el('div', 'bubble', { popover: 'manual', ariaHidden: 'true' });
+          this.root.append(this.bubble);
+        }
         replaceIfMissing('ha-control-slider', () => {
           const range = el('input', '', { type: 'range', min: 1, max: 100, step: 1 });
           range.addEventListener('input', () => this._moved(Number(range.value)));
@@ -340,10 +355,34 @@
       if (this.moving) {
         this._fillTo(this.slider.value);
         if (this.last) this.state.textContent = this.last.percent(Math.round(value));
+        this._showBubble(value);
       } else {
+        this._hideBubble();
         // Nothing chosen: the movement was canceled.
         queueMicrotask(() => { if (!this.moving && this.held === undefined && this.last) this.update(this.last); });
       }
+    }
+
+    _showBubble(value) {
+      if (!this.bubble || !this.last || !this.root.isConnected) return;
+      clearTimeout(this.bubbleTimer);
+      const box = this.slider.getBoundingClientRect();
+      const handle = box.height / 4 + 4;
+      const part = (clamp(value, 1, 100) - 1) / 99;
+      const x = handle / 2 + (getComputedStyle(this.root).direction === 'rtl' ? 1 - part : part) * (box.width - handle);
+      this.bubble.style.left = `${box.left + x}px`;
+      this.bubble.style.top = `${box.top - 4}px`;
+      this.bubble.textContent = this.last.percent(Math.round(value));
+      if (!this.bubble.matches(':popover-open')) this.bubble.showPopover();
+    }
+
+    _hideBubble() {
+      if (!this.bubble) return;
+      clearTimeout(this.bubbleTimer);
+      // After a key press, leave time to read it.
+      this.bubbleTimer = setTimeout(() => {
+        if (this.bubble.matches(':popover-open')) this.bubble.hidePopover();
+      }, this.slider.classList.contains('keyboard') ? 500 : 0);
     }
 
     _fillTo(level) {
@@ -353,6 +392,7 @@
     _chosen(value, onLevel) {
       this.moving = false;
       this.root.classList.remove('moving');
+      this._hideBubble();
       if (!value) return;
       // Keep the chosen value until the lights have reported theirs.
       this.held = value;
