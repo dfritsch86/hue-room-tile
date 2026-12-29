@@ -80,6 +80,8 @@ class PretendLight(Base):
 
 
 class PretendGroup(Base):
+    # Its icons are in icons.json, as in the real integration.
+    _attr_translation_key = "hue_grouped_light"
     _attr_color_mode = ColorMode.RGB
     _attr_supported_color_modes = {ColorMode.RGB}
 
@@ -120,6 +122,7 @@ class PretendGroup(Base):
     def extra_state_attributes(self):
         return {
             "is_hue_group": True,
+            "dynamics": bool(self.room["active"] and self.room["moving"]),
             "hue_type": self.room["model"].lower(),
             "hue_scenes": list(self.room["scenes"]),
             "lights": [light["name"] for light in self.room["lights"].values()],

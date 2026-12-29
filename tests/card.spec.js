@@ -68,6 +68,16 @@ test.describe('Tile', () => {
     await expect(tile(page).locator('.state')).toHaveText(/^6 of 6 on/);
   });
 
+  test('its icon follows the state like that of the native tile', async ({ page }) => {
+    await open(page, 'tiles');
+    const shown = (index) => tile(page, index).locator('.icon ha-state-icon ha-icon').evaluate((node) => node.icon);
+    await expect.poll(() => shown(5)).toBe('mdi:lightbulb-group');
+    await tile(page, 5).locator('.icon').click();
+    await expect.poll(() => shown(5)).toBe('mdi:lightbulb-group-off');
+    // An icon of its own stays.
+    expect(await shown(0)).toBe('mdi:sofa');
+  });
+
   test('dims only the lights that are on, in proportion', async ({ page }) => {
     await open(page);
     await drag(page, tile(page).locator('ha-control-slider'), 0.31, async () => {
@@ -323,6 +333,96 @@ test.describe('Pop-up', () => {
     await expect(popup(page).locator('.fold')).toHaveCount(0);
   });
 
+  const dynamics = (page) => popup(page).locator('.dynamics');
+  const sceneState = async (name) => (await home.state(`scene.living_room_${name}`)).attributes;
+
+  test('moves the active scene and changes its speed', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await expect(dynamics(page)).toContainText('Sunset · Not moving');
+    const toggle = dynamics(page).locator('ha-control-switch');
+    const slider = dynamics(page).locator('ha-control-slider');
+    await expect(toggle).toBeHidden();
+    await dynamics(page).getByText('Dynamic scene').click();
+    await expect(toggle).toBeVisible();
+    await page.waitForTimeout(600);
+    // The speed only matters while the scene moves.
+    expect(await slider.evaluate((node) => [node.disabled, node.value])).toEqual([true, 60]);
+    await toggle.click();
+    await expect(dynamics(page)).toContainText('Sunset · Moving');
+    await expect.poll(async () => (await home.state('light.living_room')).attributes.dynamics).toBe(true);
+    await drag(page, slider, 0.9);
+    await expect.poll(async () => (await sceneState('sunset')).speed).toBeGreaterThan(0.8);
+    // Still so once the card shows what Hue reports, not what was chosen.
+    await page.waitForTimeout(2800);
+    await expect(dynamics(page)).toContainText('Sunset · Moving');
+    expect(await slider.evaluate((node) => node.value)).toBe(Math.round((await sceneState('sunset')).speed * 100));
+    await toggle.click();
+    await expect(dynamics(page)).toContainText('Sunset · Not moving');
+    await expect.poll(async () => (await home.state('light.living_room')).attributes.dynamics).toBe(false);
+    await expect(popup(page).locator('.scene.active')).toHaveText('Sunset');
+  });
+
+  test('movement is greyed out without an active dynamic scene', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await expect(dynamics(page)).not.toHaveClass(/unusable/);
+    await dynamics(page).getByText('Dynamic scene').click();
+    const off = () => dynamics(page).evaluate((node) => ['ha-control-switch', 'ha-control-slider'].map((tag) => node.querySelector(tag).disabled));
+    await popup(page).locator('.scene', { hasText: 'Relax' }).click();
+    await expect(dynamics(page)).toContainText('Relax is not dynamic');
+    await expect(dynamics(page)).toHaveClass(/unusable/);
+    expect(await off()).toEqual([true, true]);
+    await home.call('light', 'turn_off', { entity_id: 'light.living_room' });
+    await expect(dynamics(page)).toContainText('No scene active');
+    expect(await off()).toEqual([true, true]);
+  });
+
+  test('a room without dynamic scenes has no movement', async ({ page }) => {
+    await open(page, 'tiles');
+    await openRoom(page, 6);
+    await expect(popup(page).locator('.scene')).toHaveCount(20);
+    await expect(dynamics(page)).toHaveCount(0);
+  });
+
+  test('shows the scenes as a drop-down menu next to their title', async ({ page }) => {
+    await open(page, 'tiles');
+    await openRoom(page, 14);
+    const menu = popup(page).locator('ha-control-select-menu');
+    await expect(popup(page).locator('.scene')).toHaveCount(0);
+    await expect(menu.locator('.value')).toHaveText('Sunset');
+    const [line, title, slider] = await Promise.all([menu, popup(page).getByText('Scenes', { exact: true }).first(),
+      row(page, 'All lights').locator('ha-control-slider')].map((node) => node.boundingBox()));
+    expect(Math.abs(line.x - slider.x)).toBeLessThan(1);
+    expect(Math.abs(line.width - slider.width)).toBeLessThan(1);
+    expect(line.height).toBe(slider.height);
+    expect(Math.abs(title.y + title.height / 2 - line.y - line.height / 2)).toBeLessThan(2);
+    await menu.locator('button').click();
+    await menu.locator('ha-dropdown-item').filter({ hasText: 'Relax' }).click();
+    await expect(menu.locator('.value')).toHaveText('Relax');
+    await expect(dynamics(page)).toContainText('Relax is not dynamic');
+    await expect.poll(() => home.levels('floor_lamp')).toEqual({ floor_lamp: 55 });
+    // Choosing a scene leaves the pop-up open.
+    await page.waitForTimeout(800);
+    await expect(row(page, 'All lights')).toBeVisible();
+    await row(page, 'All lights').locator('.icon').click();
+    await expect(menu.locator('.label')).toHaveText('None');
+  });
+
+  test('a long drop-down menu stays on the screen', async ({ page }) => {
+    await open(page, 'tiles');
+    await openRoom(page, 15);
+    const items = popup(page).locator('ha-control-select-menu ha-dropdown-item');
+    await popup(page).locator('ha-control-select-menu button').click();
+    await expect(items).toHaveCount(20);
+    await items.last().scrollIntoViewIfNeeded();
+    const box = await items.last().boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(860);
+    expect(box.x + box.width).toBeLessThanOrEqual(412);
+    await items.last().click();
+    await expect(popup(page).locator('ha-control-select-menu .value')).toHaveText('Scene number 20');
+  });
+
   test('its switch starts the scene for switching on', async ({ page }) => {
     await open(page, 'tiles');
     await openRoom(page, 12);
@@ -569,6 +669,7 @@ test.describe('Settings', () => {
     const editor = page.locator('hui-card-element-editor');
     await expect(editor.locator('ha-color-picker')).toBeVisible();
     await expect(editor.getByText('Slider position').first()).toBeVisible();
+    await expect(editor.getByText('Scenes in the pop-up').first()).toBeVisible();
     await expect(editor.getByText('Show on the tile').first()).toBeVisible();
     await expect(editor.getByText('Tap behavior').first()).toBeVisible();
     await expect(editor.getByText('Scene when switching on').first()).toBeVisible();
@@ -590,16 +691,16 @@ test('The room as a card shows everything on the dashboard', async ({ page }) =>
   await expect(page.locator('hue-room-lights .whites')).toBeVisible();
 });
 
-// Texts of the card itself (the last one is from Home Assistant), one line for each language of the card.
-for (const [language, on, all, color] of [
-  ['en', '4 of 6 on · 62%', 'All lights', 'Color temperature'],
-  ['de', '4 von 6 an · 62 %', 'Alle Lampen', 'Farbtemperatur'],
-  ['es', '4 de 6 encendidas · 62 %', 'Todas las luces', 'Temperatura del color'],
-  ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes', 'Température de couleur'],
-  ['it', '4 di 6 accese · 62%', 'Tutte le luci', 'Temperatura colore'],
-  ['nl', '4 van 6 aan · 62%', 'Alle lampen', 'Kleurtemperatuur'],
+// Texts of the card itself (the color temperature is from Home Assistant), one line for each language of the card.
+for (const [language, on, all, color, movement, none, style] of [
+  ['en', '4 of 6 on · 62%', 'All lights', 'Color temperature', 'Dynamic scene|Sunset · Not moving|Movement|Speed', 'None', 'Scenes in the pop-up'],
+  ['de', '4 von 6 an · 62 %', 'Alle Lampen', 'Farbtemperatur', 'Dynamische Szene|Sunset · Ohne Bewegung|Bewegung|Geschwindigkeit', 'Keine', 'Szenen im Pop-up'],
+  ['es', '4 de 6 encendidas · 62 %', 'Todas las luces', 'Temperatura del color', 'Escena dinámica|Sunset · Sin movimiento|Movimiento|Velocidad', 'Ninguna', 'Escenas en la ventana'],
+  ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes', 'Température de couleur', 'Scène dynamique|Sunset · Sans mouvement|Mouvement|Vitesse', 'Aucune', 'Scènes dans la fenêtre'],
+  ['it', '4 di 6 accese · 62%', 'Tutte le luci', 'Temperatura colore', 'Scena dinamica|Sunset · Senza movimento|Movimento|Velocità', 'Nessuna', 'Scene nella finestra'],
+  ['nl', '4 van 6 aan · 62%', 'Alle lampen', 'Kleurtemperatuur', 'Dynamische scène|Sunset · Zonder beweging|Beweging|Snelheid', 'Geen', 'Scènes in de pop-up'],
   // No texts of the card, so English, next to those of Home Assistant.
-  ['pl', '4 of 6 on · 62%', 'All lights', /./],
+  ['pl', '4 of 6 on · 62%', 'All lights', /./, 'Dynamic scene|Sunset · Not moving|Movement|Speed', 'None', 'Scenes in the pop-up'],
 ]) {
   test(`Language ${language}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('selectedLanguage', JSON.stringify(value)), language);
@@ -608,6 +709,13 @@ for (const [language, on, all, color] of [
     await expect.poll(() => text(tile(page).locator('.state'))).toBe(on);
     await openRoom(page);
     await expect(popup(page).locator('.name').first()).toHaveText(all);
-    await expect(popup(page).locator('.fold')).toContainText(color);
+    await expect(popup(page).locator('.fold', { has: page.locator('.wheel') })).toContainText(color);
+    const dynamics = popup(page).locator('.dynamics');
+    await dynamics.locator('#summary').click();
+    for (const part of movement.split('|')) await expect(dynamics).toContainText(part);
+    await popup(page).evaluate((node) => node.setConfig({ entity: 'light.living_room', scenes_style: 'dropdown' }));
+    await home.call('light', 'turn_off', { entity_id: 'light.living_room' });
+    await expect(popup(page).locator('ha-control-select-menu .label')).toHaveText(none);
+    expect(await page.evaluate(() => customElements.get('hue-room-tile').getConfigForm().computeLabel({ name: 'scenes_style' }))).toBe(style);
   });
 }

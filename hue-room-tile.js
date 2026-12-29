@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.3';
+  const VERSION = '0.9.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -120,6 +120,8 @@
         name,
         icon: e.icon || st.attributes.icon || PALETTE,
         gone: isGone(st),
+        dynamic: st.attributes.is_dynamic === true,
+        speed: Math.round((st.attributes.speed || 0) * 100),
         active: isOn(group) && (st.attributes.is_active === true || name === activeName),
       };
     }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -139,7 +141,9 @@
 
   // The few words Home Assistant has no translation for. Everything else comes from it.
   const TEXT = {
-    en: { start: 'Scene when switching on', started: 'Default: none, Hue restores the last state of the lights',
+    en: { none: 'None', popupScenes: 'Scenes in the pop-up', tiles: 'Round tiles', dropdown: 'Drop-down menu', tiled: 'Default: round tiles',
+      dynamic: 'Dynamic scene', movement: 'Movement', speed: 'Speed', moving: 'Moving', still: 'Not moving', notDynamic: '{s} is not dynamic', noScene: 'No scene active',
+      start: 'Scene when switching on', started: 'Default: none, Hue restores the last state of the lights',
       scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
       room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights',
       slider: 'Slider position', inline: 'Next to the name', bottom: 'Below the name',
@@ -147,7 +151,9 @@
       shown: 'Default: slider', position: 'Default: next to the name',
       color: 'Slider color', gradient: 'Gradient',
       state: 'State color: the color of the lights, as on Home Assistant tiles' },
-    de: { start: 'Szene beim Einschalten', started: 'Standard: keine, Hue stellt den letzten Zustand der Lampen wieder her',
+    de: { none: 'Keine', popupScenes: 'Szenen im Pop-up', tiles: 'Runde Kacheln', dropdown: 'Auswahlmenü', tiled: 'Standard: runde Kacheln',
+      dynamic: 'Dynamische Szene', movement: 'Bewegung', speed: 'Geschwindigkeit', moving: 'In Bewegung', still: 'Ohne Bewegung', notDynamic: '{s} ist nicht dynamisch', noScene: 'Keine Szene aktiv',
+      start: 'Szene beim Einschalten', started: 'Standard: keine, Hue stellt den letzten Zustand der Lampen wieder her',
       scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
       room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen',
       slider: 'Position des Reglers', inline: 'Neben dem Namen', bottom: 'Unter dem Namen',
@@ -155,7 +161,9 @@
       shown: 'Standard: Regler', position: 'Standard: neben dem Namen',
       color: 'Farbe des Reglers', gradient: 'Farbverlauf',
       state: 'Zustandsfarbe: die Farbe der Lampen, wie bei den Kacheln von Home Assistant' },
-    es: { start: 'Escena al encender', started: 'Por defecto: ninguna, Hue restaura el último estado de las luces',
+    es: { none: 'Ninguna', popupScenes: 'Escenas en la ventana', tiles: 'Botones redondos', dropdown: 'Menú desplegable', tiled: 'Por defecto: botones redondos',
+      dynamic: 'Escena dinámica', movement: 'Movimiento', speed: 'Velocidad', moving: 'En movimiento', still: 'Sin movimiento', notDynamic: '{s} no es dinámica', noScene: 'Ninguna escena activa',
+      start: 'Escena al encender', started: 'Por defecto: ninguna, Hue restaura el último estado de las luces',
       scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
       room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces',
       slider: 'Posición del control deslizante', inline: 'Junto al nombre', bottom: 'Debajo del nombre',
@@ -163,7 +171,9 @@
       shown: 'Por defecto: control deslizante', position: 'Por defecto: junto al nombre',
       color: 'Color del control deslizante', gradient: 'Degradado',
       state: 'Color del estado: el color de las luces, como en las tarjetas de Home Assistant' },
-    fr: { start: 'Scène à l\'allumage', started: 'Par défaut : aucune, Hue rétablit le dernier état des lampes',
+    fr: { none: 'Aucune', popupScenes: 'Scènes dans la fenêtre', tiles: 'Tuiles rondes', dropdown: 'Menu déroulant', tiled: 'Par défaut : tuiles rondes',
+      dynamic: 'Scène dynamique', movement: 'Mouvement', speed: 'Vitesse', moving: 'En mouvement', still: 'Sans mouvement', notDynamic: '{s} n\'est pas dynamique', noScene: 'Aucune scène active',
+      start: 'Scène à l\'allumage', started: 'Par défaut : aucune, Hue rétablit le dernier état des lampes',
       scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
       room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes',
       slider: 'Position du curseur', inline: 'À côté du nom', bottom: 'Sous le nom',
@@ -171,7 +181,9 @@
       shown: 'Par défaut : curseur', position: 'Par défaut : à côté du nom',
       color: 'Couleur du curseur', gradient: 'Dégradé',
       state: 'Couleur de l\'état : la couleur des lampes, comme sur les tuiles de Home Assistant' },
-    it: { start: 'Scena all\'accensione', started: 'Predefinito: nessuna, Hue ripristina l\'ultimo stato delle luci',
+    it: { none: 'Nessuna', popupScenes: 'Scene nella finestra', tiles: 'Riquadri rotondi', dropdown: 'Menu a discesa', tiled: 'Predefinito: riquadri rotondi',
+      dynamic: 'Scena dinamica', movement: 'Movimento', speed: 'Velocità', moving: 'In movimento', still: 'Senza movimento', notDynamic: '{s} non è dinamica', noScene: 'Nessuna scena attiva',
+      start: 'Scena all\'accensione', started: 'Predefinito: nessuna, Hue ripristina l\'ultimo stato delle luci',
       scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
       room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci',
       slider: 'Posizione del cursore', inline: 'Accanto al nome', bottom: 'Sotto il nome',
@@ -179,7 +191,9 @@
       shown: 'Predefinito: cursore', position: 'Predefinito: accanto al nome',
       color: 'Colore del cursore', gradient: 'Sfumatura',
       state: 'Colore dello stato: il colore delle luci, come nei riquadri di Home Assistant' },
-    nl: { start: 'Scène bij inschakelen', started: 'Standaard: geen, Hue herstelt de laatste stand van de lampen',
+    nl: { none: 'Geen', popupScenes: 'Scènes in de pop-up', tiles: 'Ronde tegels', dropdown: 'Keuzemenu', tiled: 'Standaard: ronde tegels',
+      dynamic: 'Dynamische scène', movement: 'Beweging', speed: 'Snelheid', moving: 'In beweging', still: 'Zonder beweging', notDynamic: '{s} is niet dynamisch', noScene: 'Geen scène actief',
+      start: 'Scène bij inschakelen', started: 'Standaard: geen, Hue herstelt de laatste stand van de lampen',
       scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
       room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen',
       slider: 'Positie van de schuifregelaar', inline: 'Naast de naam', bottom: 'Onder de naam',
@@ -204,6 +218,9 @@
   const POSITIONS = ['inline', 'bottom'];
   // What else the small card shows. "slider_position: none" is from before this option.
   const SHOW = ['slider', 'scenes', 'slider_and_scenes', 'nothing'];
+
+  // How the pop-up shows the scenes.
+  const SCENES_STYLE = ['tiles', 'dropdown'];
 
   // The parts of Home Assistant's data the cards subscribe to, by the key of their context:
   // https://developers.home-assistant.io/docs/frontend/data#available-contexts
@@ -231,6 +248,7 @@
           extra_options: [{ value: 'gradient', label: text.gradient, icon: 'mdi:gradient-horizontal' }],
         } } },
         { name: 'turn_on_scene', selector: { entity: { filter: { domain: 'scene', integration: 'hue' } } } },
+        { name: 'scenes_style', selector: dropdown({ tiles: text.tiles, dropdown: text.dropdown }) },
         ...(tile ? [
           { name: 'show', selector: dropdown({ slider: text.justSlider, scenes: text.scenes, slider_and_scenes: text.both, nothing: text.nothing }) },
           { name: 'slider_position', selector: dropdown({ inline: text.inline, bottom: text.bottom }),
@@ -241,8 +259,8 @@
         ] : []),
       ],
       // Undefined keeps Home Assistant's own, translated label.
-      computeLabel: (field) => ({ entity: text.room, turn_on_scene: text.start, slider_color: text.color, show: text.show, slider_position: text.slider })[field.name],
-      computeHelper: (field) => ({ turn_on_scene: text.started, slider_color: text.state, show: text.shown, slider_position: text.position, tap_action: text.tap })[field.name],
+      computeLabel: (field) => ({ entity: text.room, scenes_style: tile ? text.popupScenes : text.scenes, turn_on_scene: text.start, slider_color: text.color, show: text.show, slider_position: text.slider })[field.name],
+      computeHelper: (field) => ({ scenes_style: text.tiled, turn_on_scene: text.started, slider_color: text.state, show: text.shown, slider_position: text.position, tap_action: text.tap })[field.name],
     };
   }
 
@@ -345,6 +363,13 @@
     /* The symbol for whites in Home Assistant's light details. */
     .wheel { box-sizing: border-box; width: 24px; height: 24px; margin-inline-end: 10px; border-radius: 50%; border: 1px solid var(--divider-color);
       background: border-box linear-gradient(0, rgb(166, 209, 255) 0%, white 50%, rgb(255, 160, 0) 100%); }
+    /* Movement and speed of the active scene. */
+    .symbol { width: 24px; height: 24px; margin-inline-end: 10px; color: var(--secondary-text-color); }
+    .line { display: flex; align-items: center; justify-content: space-between; min-height: 42px; --control: calc(50% - 4px); font-size: 14px; }
+    .line { margin-top: 8px; }
+    .line + .line { margin-bottom: 12px; }
+    .dynamics.unusable { color: var(--disabled-text-color); --primary-text-color: var(--disabled-text-color); --secondary-text-color: var(--disabled-text-color); }
+    .dynamics.unusable .line { opacity: .5; }
     ha-control-slider.whites { display: block; width: 100%; margin: 4px 0 12px; --control-slider-color: var(--color); --control-slider-background: linear-gradient(to right, var(--whites));
       --control-slider-background-opacity: 1; --control-slider-inset-shadow: inset 0 1px 3px rgba(0, 0, 0, .08); }
     ha-control-slider.whites:dir(rtl) { --control-slider-background: linear-gradient(to left, var(--whites)); }
@@ -371,6 +396,10 @@
     .menu { position: relative; z-index: 1; flex: none; display: block; box-sizing: border-box;
       height: 42px; margin: var(--border) calc(12px - var(--border)) calc(12px - var(--border)); line-height: 1.2; --control-select-menu-height: 42px;
       --control-select-menu-border-radius: 12px; --control-select-menu-focus-color: var(--color); }
+    /* In the pop-up: next to its title, in line with the sliders. */
+    .inline-menu { display: flex; align-items: center; justify-content: space-between; min-height: 42px; }
+    .inline-menu h3 { margin: 0; }
+    .inline-menu .menu { width: calc(50% - 4px); height: 36px; margin: 0; --control-select-menu-height: 36px; }
     select.menu { padding: 0 10px; border: 0; border-radius: 12px; font: inherit; font-size: 14px;
       color: var(--primary-text-color); background: var(--secondary-background-color); }
     .error { padding: 16px; color: var(--error-color); }
@@ -393,7 +422,9 @@
     constructor({ onIcon, onInfo, onHold, onDouble, onLevel, onSwitch }) {
       this.root = el('div', 'row');
       this.icon = el('button', 'icon', { type: 'button', onclick: onIcon });
-      this.icon.append(this.haIcon = el('ha-icon'));
+      // As on Home Assistant's own tile, it finds the icon that fits the state of the light.
+      this.icon.append(this.symbol = el('ha-state-icon'));
+      replaceIfMissing('ha-state-icon', () => this._swap('symbol', el('ha-icon')));
       this.info = el('button', 'info', { type: 'button' });
       listenForPresses(this.info, { onTap: onInfo, onHold, onDouble });
       // The ripple is Home Assistant's own effect while a tile is pressed.
@@ -504,7 +535,8 @@
     update(v) {
       this.last = v;
       this.root.style.setProperty('--color', v.color);
-      this.haIcon.icon = v.icon;
+      this.symbol.icon = v.icon || (this.symbol.localName === 'ha-icon' ? 'mdi:lightbulb' : undefined);
+      this.symbol.stateObj = v.entity;
       this.name.textContent = v.name;
       this.icon.disabled = !!v.gone;
       this.icon.setAttribute('aria-pressed', String(!!v.on));
@@ -579,6 +611,88 @@
     }
   }
 
+  // Movement and speed of the active scene, folded away. Only for rooms with a dynamic scene.
+  class Dynamics {
+    constructor(onChange) {
+      this.onChange = onChange;
+      this.root = el('ha-expansion-panel', 'fold dynamics', { outlined: true });
+      this.toggle = el('ha-control-switch');
+      this.toggle.append(el('ha-icon', '', { slot: 'icon-on', icon: 'mdi:play' }), el('ha-icon', '', { slot: 'icon-off', icon: 'mdi:pause' }));
+      this.toggle.addEventListener('change', () => this._choose({ moving: this.toggle.checked }));
+      this.slider = el('ha-control-slider', '', { min: 0, max: 100, unit: '%' });
+      this.slider.addEventListener('slider-moved', (ev) => {
+        this.dragging = ev.detail.value !== undefined;
+        if (!this.dragging) queueMicrotask(() => this.update(this.last));
+      });
+      this.slider.addEventListener('value-changed', (ev) => {
+        this.dragging = false;
+        if (Number.isFinite(ev.detail.value)) this._choose({ speed: Math.round(ev.detail.value) });
+      });
+      this.labels = [el('span'), el('span')];
+      const lines = [this.toggle, this.slider].map((control, i) => {
+        const line = el('div', 'line');
+        line.append(this.labels[i], control);
+        return line;
+      });
+      this.root.append(el('ha-icon', 'symbol', { slot: 'leading-icon', icon: 'mdi:motion-play-outline' }), ...lines);
+      replaceIfMissing('ha-control-switch', () => {
+        const box = el('input', '', { type: 'checkbox' });
+        box.addEventListener('change', () => this._choose({ moving: box.checked }));
+        this._swap('toggle', box);
+      });
+      replaceIfMissing('ha-control-slider', () => {
+        const range = el('input', '', { type: 'range', min: 0, max: 100 });
+        range.addEventListener('change', () => this._choose({ speed: Number(range.value) }));
+        this._swap('slider', range);
+      });
+      replaceIfMissing('ha-expansion-panel', () => {
+        const details = el('details', this.root.className);
+        details.append(this.summary = el('summary'), ...lines);
+        this.root.replaceWith(details);
+        this.root = details;
+        if (this.last) this.update(this.last);
+      });
+    }
+
+    _swap(key, control) {
+      this[key].replaceWith(control);
+      this[key] = control;
+      if (this.last) this.update(this.last);
+    }
+
+    // Keep the choice until Hue has reported it. A new speed only takes effect when the scene starts again.
+    _choose(choice) {
+      const { scene } = this.last;
+      if (!scene) return;
+      this.held = { ...this.held, ...choice, id: scene.id };
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => { this.held = undefined; this.update(this.last); }, 2500);
+      this.update(this.last);
+      this.onChange(scene.id, 'speed' in choice ? { dynamic: true, speed: choice.speed } : { dynamic: choice.moving });
+    }
+
+    update(v) {
+      this.last = v;
+      if (this.dragging) return;
+      const { text, scene } = v;
+      const usable = !!scene && scene.dynamic && !scene.gone;
+      const held = this.held && scene && this.held.id === scene.id ? this.held : {};
+      const { moving, speed } = { moving: v.moving, speed: scene && scene.speed, ...held };
+      const on = usable && moving;
+      let state = text.noScene;
+      if (scene) state = scene.dynamic ? `${scene.name} · ${on ? text.moving : text.still}` : text.notDynamic.replace('{s}', () => scene.name);
+      this.root.header = text.dynamic;
+      this.root.secondary = state;
+      if (this.summary) this.summary.textContent = `${text.dynamic}: ${state}`;
+      this.root.classList.toggle('unusable', !usable);
+      this.root.style.setProperty('--color', usable ? v.color : colorOf());
+      this.labels[0].textContent = text.movement;
+      this.labels[1].textContent = text.speed;
+      Object.assign(this.toggle, { disabled: !usable, checked: on, label: text.movement, ariaLabel: text.movement });
+      Object.assign(this.slider, { disabled: !on, value: usable ? speed : undefined, showHandle: on, label: text.speed, ariaLabel: text.speed });
+    }
+  }
+
   // ---------------------------------------------------------------- the cards
 
   class HueRoomBase extends HTMLElement {
@@ -588,6 +702,8 @@
       }
       const { turn_on_scene: scene } = config;
       if (scene && !String(scene).startsWith('scene.')) throw new Error('Set turn_on_scene to a scene, for example scene.living_room_relax');
+      const { scenes_style: style } = config;
+      if (style && !SCENES_STYLE.includes(style)) throw new Error(`Set scenes_style to ${SCENES_STYLE.join(' or ')}`);
       this._config = config;
       this._shape = undefined;
       this._update();
@@ -634,7 +750,7 @@
       this._watch = room.error ? [this._config.entity]
         : [this._config.entity, room.select, ...room.lights.map((l) => l.entity_id), ...room.scenes.map((s) => s.id)].filter(Boolean);
       loadControls(this._config.entity);
-      const shape = room.error || JSON.stringify([language, room.listed.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id), !!room.range]);
+      const shape = room.error || JSON.stringify([language, room.listed.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => [s.id, s.dynamic]), !!room.range]);
       if (shape !== this._shape) {
         this._shape = shape;
         if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -707,6 +823,7 @@
       const choice = this._config.slider_color || 'gradient';
       row.update({
         color: colorOf(on.length ? group : undefined),
+        entity: group,
         icon,
         name,
         gone: isGone(group),
@@ -721,14 +838,69 @@
       });
     }
 
+    // The scenes as Home Assistant's drop-down menu.
+    _buildMenu() {
+      this._options = undefined;
+      this._menu = el('ha-control-select-menu', 'menu', { showArrow: true });
+      // The icon while no scene is active, or if the scenes have no icons of their own.
+      this._menu.append(el('ha-icon', '', { slot: 'icon', icon: PALETTE }));
+      this._menu.addEventListener('wa-select', (ev) => this._startScene(ev.detail.item.value));
+      replaceIfMissing('ha-control-select-menu', () => {
+        if (!this._menu) return;
+        const select = el('select', 'menu');
+        select.addEventListener('change', () => this._startScene(select.value));
+        this._menu.replaceWith(select);
+        this._menu = select;
+        this._options = undefined;
+        this._fillMenu(this._room);
+      });
+      return this._menu;
+    }
+
+    _startScene(id) {
+      this._call('scene', 'turn_on', { entity_id: id });
+      // Show the chosen scene until Hue has reported it as active.
+      this._chosen = id;
+      clearTimeout(this._chosenTimer);
+      this._chosenTimer = setTimeout(() => { this._chosen = undefined; this._update(); }, 2500);
+      this._fillMenu(this._room);
+    }
+
+    _fillMenu(room) {
+      const menu = this._menu;
+      const scenes = room.scenes.filter((s) => !s.gone);
+      // The palette in front of every scene would only be noise.
+      const icons = scenes.some((s) => s.icon !== PALETTE);
+      const options = scenes.map((s) => ({ value: s.id, label: s.name, ...(icons && { icon: s.icon }) }));
+      // Next to a title of its own, the menu says that no scene is active.
+      const none = this._ownTitle ? this._text.none : this._text.scenes;
+      const native = menu.localName === 'select';
+      // Only if they have changed, to leave an open menu alone.
+      const key = JSON.stringify(options);
+      if (key !== this._options) {
+        this._options = key;
+        if (native) {
+          menu.replaceChildren(el('option', '', { value: '', textContent: none, hidden: true }),
+            ...options.map((o) => el('option', '', { value: o.value, textContent: o.label })));
+        } else menu.options = options;
+      }
+      const active = scenes.find((s) => s.active);
+      if (active && active.id === this._chosen) this._chosen = undefined;
+      const value = this._chosen || (active && active.id) || '';
+      menu.style.setProperty('--color', colorOf(room.group));
+      menu.disabled = !scenes.length;
+      menu.value = value;
+      if (native) menu.ariaLabel = this._text.scenes;
+      else {
+        // Without an active scene, the label takes the place of its name.
+        menu.label = value ? this._text.scenes : none;
+        menu.hideLabel = !!value;
+      }
+    }
+
     // The name of the editor: a text, or a choice of entity, device, area and floor name.
     _name() {
       return this._data.formatters.formatEntityName(this._room.group, this._config.name || undefined);
-    }
-
-    _roomIcon() {
-      const reg = this._data.entities[this._config.entity] || {};
-      return this._config.icon || reg.icon || this._room.group.attributes.icon || 'mdi:lightbulb-group';
     }
   }
 
@@ -744,9 +916,9 @@
 
     connectedCallback() {
       if (this._dialog || !this.params) return;
-      const { entity, title, icon, slider_color, turn_on_scene, tile } = this.params;
+      const { entity, title, icon, slider_color, turn_on_scene, scenes_style, tile } = this.params;
       const card = el('hue-room-lights');
-      card.setConfig({ entity, icon, slider_color, turn_on_scene });
+      card.setConfig({ entity, icon, slider_color, turn_on_scene, scenes_style });
       this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
       this._dialog.append(card);
       this._dialog.addEventListener('closed', (ev) => {
@@ -902,31 +1074,8 @@
       this._row.root.classList.add(this._position);
       card.append(this._row.root);
       this._menu = undefined;
-      this._options = undefined;
       if (!this._hasScenes) return;
-      this._menu = el('ha-control-select-menu', 'menu', { showArrow: true });
-      // The icon while no scene is active, or if the scenes have no icons of their own.
-      this._menu.append(el('ha-icon', '', { slot: 'icon', icon: PALETTE }));
-      this._menu.addEventListener('wa-select', (ev) => this._startScene(ev.detail.item.value));
-      card.append(this._menu);
-      replaceIfMissing('ha-control-select-menu', () => {
-        if (!this._menu) return;
-        const select = el('select', 'menu');
-        select.addEventListener('change', () => this._startScene(select.value));
-        this._menu.replaceWith(select);
-        this._menu = select;
-        this._options = undefined;
-        this._fillMenu(this._room);
-      });
-    }
-
-    _startScene(id) {
-      this._call('scene', 'turn_on', { entity_id: id });
-      // Show the chosen scene until Hue has reported it as active.
-      this._chosen = id;
-      clearTimeout(this._chosenTimer);
-      this._chosenTimer = setTimeout(() => { this._chosen = undefined; this._update(); }, 2500);
-      this._fillMenu(this._room);
+      card.append(this._buildMenu());
     }
 
     _openLights() {
@@ -946,6 +1095,7 @@
             icon: this._config.icon,
             slider_color: this._config.slider_color,
             turn_on_scene: this._config.turn_on_scene,
+            scenes_style: this._config.scenes_style,
           },
         },
         bubbles: true,
@@ -954,38 +1104,8 @@
     }
 
     _fill(room) {
-      this._fillRoom(this._row, room, this._name(), this._roomIcon());
+      this._fillRoom(this._row, room, this._name(), this._config.icon);
       if (this._menu) this._fillMenu(room);
-    }
-
-    _fillMenu(room) {
-      const menu = this._menu;
-      const scenes = room.scenes.filter((s) => !s.gone);
-      // The palette in front of every scene would only be noise.
-      const icons = scenes.some((s) => s.icon !== PALETTE);
-      const options = scenes.map((s) => ({ value: s.id, label: s.name, ...(icons && { icon: s.icon }) }));
-      const native = menu.localName === 'select';
-      // Only if they have changed, to leave an open menu alone.
-      const key = JSON.stringify(options);
-      if (key !== this._options) {
-        this._options = key;
-        if (native) {
-          menu.replaceChildren(el('option', '', { value: '', textContent: this._text.scenes, hidden: true }),
-            ...options.map((o) => el('option', '', { value: o.value, textContent: o.label })));
-        } else menu.options = options;
-      }
-      const active = scenes.find((s) => s.active);
-      if (active && active.id === this._chosen) this._chosen = undefined;
-      const value = this._chosen || (active && active.id) || '';
-      menu.style.setProperty('--color', colorOf(room.group));
-      menu.disabled = !scenes.length;
-      menu.value = value;
-      if (native) menu.ariaLabel = this._text.scenes;
-      else {
-        // Without an active scene, the label takes the place of its name.
-        menu.label = this._text.scenes;
-        menu.hideLabel = !!value;
-      }
     }
   }
 
@@ -1001,7 +1121,9 @@
       this._row = this._roomRow(() => this._moreInfo(this._config.entity));
       card.append(this._row.root);
       this._whites = room.range ? new Whites((kelvin) => this._setRoomWhite(kelvin)) : undefined;
-      this._scenes = room.scenes.map((s) => {
+      this._menu = undefined;
+      this._ownTitle = this._config.scenes_style === 'dropdown';
+      this._scenes = this._ownTitle ? [] : room.scenes.map((s) => {
         const button = el('button', 'scene', { type: 'button', onclick: () => this._call('scene', 'turn_on', { entity_id: s.id }) });
         const dot = el('div', 'dot');
         const icon = el('ha-icon');
@@ -1010,10 +1132,20 @@
         button.append(dot, label);
         return { button, icon, label };
       });
-      if (this._scenes.length) {
-        this._sceneBox = el('div', 'scenes');
-        this._sceneBox.append(...this._scenes.map((s) => s.button));
-        card.append(el('h3', '', { textContent: this._text.scenes }), this._sceneBox);
+      this._dynamics = undefined;
+      if (room.scenes.length) {
+        const title = el('h3', '', { textContent: this._text.scenes });
+        if (this._ownTitle) {
+          const line = el('div', 'inline-menu');
+          line.append(title, this._buildMenu());
+          card.append(line);
+        } else {
+          this._sceneBox = el('div', 'scenes');
+          this._sceneBox.append(...this._scenes.map((s) => s.button));
+          card.append(title, this._sceneBox);
+        }
+        this._dynamics = room.scenes.some((s) => s.dynamic) ? new Dynamics((id, change) => this._call('hue', 'activate_scene', { entity_id: id, ...change })) : undefined;
+        if (this._dynamics) card.append(this._dynamics.root);
       }
       this._lights = room.listed.map((l) => {
         const id = l.entity_id;
@@ -1032,7 +1164,7 @@
     }
 
     _fill(room) {
-      this._fillRoom(this._row, room, this._config.name ? this._name() : this._text.all, this._roomIcon());
+      this._fillRoom(this._row, room, this._config.name ? this._name() : this._text.all, this._config.icon);
       if (this._whites) {
         const { localize, locale } = this._data.i18n;
         this._whites.update({
@@ -1045,9 +1177,18 @@
           locale,
         });
       }
+      if (this._dynamics) {
+        this._dynamics.update({
+          text: this._text,
+          scene: room.scenes.find((s) => s.active && s.dynamic) || room.scenes.find((s) => s.active),
+          moving: room.group.attributes.dynamics === true,
+          color: colorOf(room.group),
+        });
+      }
+      if (this._menu) this._fillMenu(room);
       if (this._scenes.length) this._sceneBox.style.setProperty('--color', colorOf(room.group));
-      room.scenes.forEach((s, i) => {
-        const { button, icon, label } = this._scenes[i];
+      this._scenes.forEach(({ button, icon, label }, i) => {
+        const s = room.scenes[i];
         button.classList.toggle('active', s.active);
         button.setAttribute('aria-pressed', String(s.active));
         button.disabled = s.gone;
@@ -1060,7 +1201,8 @@
         const level = isOn(l) && dim && l.attributes.brightness ? pct(l) : undefined;
         this._lights[i].update({
           color: colorOf(l),
-          icon: reg.icon || l.attributes.icon || (dim ? 'mdi:lightbulb' : 'mdi:light-switch'),
+          entity: l,
+          icon: reg.icon || l.attributes.icon || (dim ? undefined : 'mdi:light-switch'),
           name: nameOf(l),
           gone: isGone(l),
           on: isOn(l),

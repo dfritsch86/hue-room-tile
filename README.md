@@ -13,6 +13,7 @@ Control a Philips Hue room from one small tile that looks like it belongs to Hom
 - Shows the colors of all lights that are on, right in the slider
 - Shows which scene is active
 - Makes the whole room warmer or colder white
+- Lets dynamic scenes move, at the speed you like
 - Set up in the visual editor, no YAML needed
 - Needs no other custom card
 
@@ -43,6 +44,7 @@ entity: light.living_room
 | `icon` | An icon instead of the room's own |
 | `show` | What else the tile shows: `slider` (default), `scenes`, `slider_and_scenes` or `nothing` |
 | `turn_on_scene` | A scene to start when the icon switches the room on, instead of all lights (default: none) |
+| `scenes_style` | The scenes in the pop-up: `tiles` (default) for round tiles, or `dropdown` for a menu in one line |
 | `slider_position` | `inline` (default): next to the name. `bottom`: on its own line |
 | `slider_color` | `gradient` (default): the colors of all lights that are on. `state`: one color, that of the room. Or a color such as `teal` or `#8855ff` |
 | `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
@@ -89,7 +91,7 @@ hold_action:
 
 ### The content of the pop-up as a card
 
-**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name`, `icon`, `slider_color` and `turn_on_scene`.
+**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name`, `icon`, `slider_color`, `turn_on_scene` and `scenes_style`.
 
 ```yaml
 type: custom:hue-room-lights
@@ -99,9 +101,11 @@ entity: light.living_room
 ## How it behaves
 
 - **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off. With `turn_on_scene`, it starts that scene instead, and only the lights of the scene come on.
+- **Look of the icon**: as on Home Assistant's own tiles, it is crossed out while the light or room is off, unless you have set an icon.
 - **Name**: opens the pop-up (tile) or the light's details (pop-up). The arrow in the details goes back to the room. Swiping down or the back button closes everything.
 - **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. By default, its gradient has the colors of the lights that are on, sorted like a rainbow. `slider_color` changes that, here and for "All lights" in the pop-up. The icon and the single lights keep their own color.
 - **Color temperature** (at the bottom of the pop-up): unfold it for a slider from warm to cold white, for the lights that are on. It covers the whites that all lights of the room can show. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The handle shows the average of the lights that are white now. Rooms without such lights do not have it.
+- **Dynamic scene** (below the scenes in the pop-up): unfold it to let the active scene move through its colors, and to set the speed. Hue saves the speed in the scene, so it also changes in the Hue app. Moving and changing the speed start the scene again, which undoes changes to its lights. It is greyed out while no scene or one that is not dynamic is active. Rooms without dynamic scenes do not have it.
 - **Hiding a light or scene**: turn off **Visible** in its settings in Home Assistant, and it disappears from the pop-up. A hidden light still belongs to the room, so the room's switch and slider include it.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette. The menu on the tile says "Scenes" while none is active.
 - **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.

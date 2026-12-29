@@ -23,6 +23,8 @@ const CARDS = [
   { entity: 'light.study', name: 'No scenes', show: 'scenes' },
   { entity: 'light.living_room', name: 'With scene', turn_on_scene: 'scene.living_room_relax' },
   { entity: 'light.living_room', name: 'Lost scene', turn_on_scene: 'scene.gone' },
+  { entity: 'light.living_room', name: 'Drop-down', scenes_style: 'dropdown' },
+  { entity: 'light.upstairs', name: 'Long drop-down', scenes_style: 'dropdown' },
 ].map((card) => ({ type: 'custom:hue-room-tile', ...card }));
 
 // Every form of the tile, each followed by Home Assistant's own tile with controls in the same places.
@@ -129,6 +131,8 @@ async function setUp() {
 const login = () => JSON.parse(readFileSync(LOGIN, 'utf8'));
 const call = (domain, service, data = {}) => request(`/api/services/${domain}/${service}`, data, login().token);
 
+const state = (entityId) => request(`/api/states/${entityId}`, undefined, login().token);
+
 // On, and at how many percent, for each light: { shelf: 47, ceiling_1: 'off' }
 async function levels(...names) {
   const states = await Promise.all(names.map((name) => request(`/api/states/light.${name}`, undefined, login().token)));
@@ -140,4 +144,4 @@ async function levels(...names) {
 const whites = (...names) => Promise.all(names.map(async (name) => (
   await request(`/api/states/light.${name}`, undefined, login().token)).attributes.color_temp_kelvin ?? null));
 
-module.exports = { URL: URL_, setUp, login, call, levels, whites, reset: () => call('hue', 'reset') };
+module.exports = { URL: URL_, setUp, login, call, state, levels, whites, reset: () => call('hue', 'reset') };

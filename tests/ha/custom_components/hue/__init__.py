@@ -26,6 +26,7 @@ ROOMS = {
         "model": "Room",
         "icon": "mdi:sofa",
         "active": "Sunset",
+        "dynamic": ("Movie night", "Sunset"),
         "lights": {
             "ceiling_1": light("Ceiling 1", whites=(1000, 20000)),
             "ceiling_2": light("Ceiling 2", whites=(2000, 6535)),
@@ -77,12 +78,18 @@ class Home:
     def __init__(self, hass):
         self.hass = hass
         self.rooms = copy.deepcopy(ROOMS)
+        for room in self.rooms.values():
+            room.update(self.start(room))
+
+    @staticmethod
+    def start(room):
+        return {"active": room.get("active"), "dynamic": room.get("dynamic", ()), "moving": False, "speeds": {}}
 
     def reset(self):
         for key, room in copy.deepcopy(ROOMS).items():
             for name, state in room["lights"].items():
                 self.rooms[key]["lights"][name].update(state)
-            self.rooms[key]["active"] = room.get("active")
+            self.rooms[key].update(self.start(room))
         self.updated()
 
     def updated(self):

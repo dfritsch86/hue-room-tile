@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 (2026-12-29)
+
+**New**
+- **Dynamic scene** in the pop-up, below the scenes: let the active scene move through its colors, and set the speed. It is greyed out while no dynamic scene is active, and rooms without dynamic scenes do not have it.
+- **Scenes in the pop-up**: choose in the card's settings between round tiles, as before, and a drop-down menu in one line. In YAML: `scenes_style`.
+
+**Better**
+- The icons follow the state like those of Home Assistant's own tiles: crossed out while the room or a light is off.
+
 ## 0.8.3 (2026-12-29)
 
 **Fixed**
