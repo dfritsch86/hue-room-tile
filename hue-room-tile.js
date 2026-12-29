@@ -599,11 +599,96 @@
         this._closed();
         this.remove();
       });
+      card.addEventListener('hass-more-info', () => this._openDetails());
       this.attachShadow({ mode: 'open' }).append(el('style', '', { textContent: DIALOG_STYLE }), this._dialog);
       this._dialog.open = true;
     }
 
-    disconnectedCallback() { this._closed(); }
+    disconnectedCallback() {
+      if (this._leaveDetails) this._leaveDetails();
+      this._closed();
+    }
+
+    // The details of a light open in Home Assistant's own dialog, on top of this one. Make the two
+    // feel like one, as in the dialog of a light group: an arrow instead of the X goes back to the
+    // room, and any other way of closing closes both. Without the parts this needs, the details
+    // keep their X and this dialog stays open behind them.
+    _openDetails() {
+      if (this._leaveDetails) this._leaveDetails();
+      const root = this.getRootNode();
+      const giveUp = Date.now() + 10000;
+      let details, dialog, arrow, frame, back = false;
+
+      // Hiding the room makes it forget how far it was scrolled.
+      let scrolled = [];
+      const showRoom = () => {
+        this.style.display = '';
+        for (const [node, top] of scrolled) node.scrollTop = top;
+        scrolled = [];
+      };
+      const hideRoom = () => {
+        if (back || this.style.display) return;
+        for (let node = this._dialog.firstChild; node; node = node.assignedSlot || node.parentNode || node.host) {
+          if (node.scrollTop) scrolled.push([node, node.scrollTop]);
+        }
+        this.style.display = 'none';
+      };
+      const goBack = () => { back = true; showRoom(); };
+      const closeButton = () => dialog.querySelector(':scope > ha-icon-button[slot=headerNavigationIcon]');
+      // Deeper levels, such as the settings, have an arrow of their own.
+      const showArrow = () => {
+        const button = closeButton();
+        if (button) button.style.display = 'none';
+        arrow.style.display = button ? '' : 'none';
+      };
+      const observer = new MutationObserver(showArrow);
+
+      const find = () => {
+        details = root.querySelector('ha-more-info-dialog');
+        dialog = details && details.shadowRoot && details.shadowRoot.querySelector('ha-adaptive-dialog');
+        if (!dialog || !closeButton() || !customElements.get('ha-icon-button-prev')) {
+          if (Date.now() < giveUp) frame = requestAnimationFrame(find);
+          return;
+        }
+        arrow = el('ha-icon-button-prev', '', { slot: 'headerNavigationIcon' });
+        arrow.addEventListener('click', () => { goBack(); details.closeDialog(); });
+        dialog.append(arrow);
+        showArrow();
+        observer.observe(dialog, { childList: true });
+        details.addEventListener('after-show', hideRoom);
+      };
+
+      const closed = (ev) => {
+        if (!ev.detail || ev.detail.dialog !== 'ha-more-info-dialog') return;
+        const both = !!arrow && !back;
+        if (both) {
+          // Hidden, it has no animation to wait for.
+          scrolled = [];
+          this._leaveDetails(true);
+          this.remove();
+        } else {
+          this._leaveDetails();
+        }
+      };
+
+      this._leaveDetails = (stayHidden) => {
+        this._leaveDetails = undefined;
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        window.removeEventListener('popstate', goBack);
+        window.removeEventListener('dialog-closed', closed);
+        if (!stayHidden) showRoom();
+        if (!arrow) return;
+        details.removeEventListener('after-show', hideRoom);
+        arrow.remove();
+        const button = closeButton();
+        if (button) button.style.display = '';
+      };
+      // The back button of the phone or browser also goes back to the room.
+      window.addEventListener('popstate', goBack);
+      window.addEventListener('dialog-closed', closed);
+      frame = requestAnimationFrame(find);
+    }
 
     _closed() {
       if (this._told) return;
