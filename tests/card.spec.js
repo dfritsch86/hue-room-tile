@@ -108,10 +108,11 @@ test.describe('Actions', () => {
   const press = async (page, times) => {
     const box = await tile(page, 3).locator('.info').boundingBox();
     await page.mouse.move(box.x + 30, box.y + 20);
-    for (const time of times) {
-      await page.mouse.down();
+    // Like a real mouse, tell the browser which click of a double click it is.
+    for (const [i, time] of times.entries()) {
+      await page.mouse.down({ clickCount: i + 1 });
       await page.waitForTimeout(time);
-      await page.mouse.up();
+      await page.mouse.up({ clickCount: i + 1 });
     }
   };
 

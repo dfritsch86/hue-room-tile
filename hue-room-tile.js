@@ -207,63 +207,21 @@
     };
   }
 
-  // A tap, a hold and a double tap, with the times of Home Assistant's own cards. Without
-  // `onHold` or `onDouble`, those count as normal taps.
-  const HOLD_TIME = 500;
-  const DOUBLE_TAP_TIME = 250;
+  // Home Assistant's own cards leave taps, holds and double taps to one shared element. It is not
+  // an official interface: as long as it is missing, every press is a tap.
   function listenForPresses(button, { onTap, onHold, onDouble }) {
-    let holdTimer;
-    let tapTimer;
-    let start;
-    let held = false;
-    let swallow = false;
-    const stop = () => {
-      clearTimeout(holdTimer);
-      start = undefined;
-      held = false;
-      button.classList.remove('held');
-    };
-    if (onHold) {
-      button.addEventListener('pointerdown', (ev) => {
-        stop();
-        swallow = false;
-        if (!ev.isPrimary || ev.button) return;
-        start = [ev.clientX, ev.clientY];
-        holdTimer = setTimeout(() => {
-          held = true;
-          button.classList.add('held');
-          button.dispatchEvent(new CustomEvent('haptic', { detail: 'medium', bubbles: true, composed: true }));
-        }, HOLD_TIME);
+    button.addEventListener('click', onTap);
+    if (!onHold && !onDouble) return;
+    customElements.whenDefined('action-handler').then(() => {
+      let handler = document.body.querySelector('action-handler');
+      if (!handler) document.body.append(handler = el('action-handler'));
+      if (!handler.bind) return;
+      button.removeEventListener('click', onTap);
+      button.addEventListener('action', (ev) => {
+        ev.stopPropagation();
+        ({ tap: onTap, hold: onHold, double_tap: onDouble })[ev.detail.action]();
       });
-      button.addEventListener('pointermove', (ev) => {
-        if (start && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) > 10) stop();
-      });
-      for (const type of ['pointercancel', 'pointerleave']) button.addEventListener(type, stop);
-      button.addEventListener('pointerup', () => {
-        const run = held;
-        stop();
-        if (!run) return;
-        // The browser may still send the click of this press.
-        swallow = true;
-        onHold();
-      });
-      button.addEventListener('touchend', (ev) => { if (swallow && ev.cancelable) ev.preventDefault(); });
-      button.addEventListener('contextmenu', (ev) => ev.preventDefault());
-    }
-    button.addEventListener('click', () => {
-      if (swallow) {
-        swallow = false;
-        return;
-      }
-      if (!onDouble) {
-        onTap();
-      } else if (tapTimer) {
-        clearTimeout(tapTimer);
-        tapTimer = undefined;
-        onDouble();
-      } else {
-        tapTimer = setTimeout(() => { tapTimer = undefined; onTap(); }, DOUBLE_TAP_TIME);
-      }
+      handler.bind(button, { hasHold: !!onHold, hasDoubleClick: !!onDouble });
     });
   }
 
@@ -304,8 +262,7 @@
     .icon:active:not(:disabled), .scene:active:not(:disabled) .dot { transform: scale(1.12); }
     .info { flex: 1; min-width: 0; min-height: 42px; text-align: start; border-radius: 8px; display: flex;
       flex-direction: column; justify-content: center;
-      touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: opacity .18s ease-in-out; }
-    .info.held { opacity: .5; }
+      touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary-text-color); }
     .name { font-size: 14px; font-weight: 500; line-height: 1.6; letter-spacing: .1px; }
     .state { font-size: 12px; line-height: 1.2; letter-spacing: .4px; }
