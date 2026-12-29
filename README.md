@@ -12,6 +12,7 @@ Control a Philips Hue room from one small tile that looks like it belongs to Hom
 - Dims only the lights that are on, and keeps their proportions
 - Shows the colors of all lights that are on, right in the slider
 - Shows which scene is active
+- Makes the whole room warmer or colder white
 - Set up in the visual editor, no YAML needed
 - Needs no other custom card
 
@@ -41,6 +42,7 @@ entity: light.living_room
 | `name` | A text, or a combination of entity, device, area and floor name |
 | `icon` | An icon instead of the room's own |
 | `show` | What else the tile shows: `slider` (default), `scenes`, `slider_and_scenes` or `nothing` |
+| `turn_on_scene` | A scene to start when the icon switches the room on, instead of all lights (default: none) |
 | `slider_position` | `inline` (default): next to the name. `bottom`: on its own line |
 | `slider_color` | `gradient` (default): the colors of all lights that are on. `state`: one color, that of the room. Or a color such as `teal` or `#8855ff` |
 | `tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) for a tap on the name, instead of the pop-up |
@@ -49,9 +51,9 @@ entity: light.living_room
 
 ### Scenes on the tile
 
-The scenes of the room as a row of buttons that you can swipe sideways, instead of the slider or together with it. The tile gets one line higher.
+The scenes of the room in a drop-down menu, instead of the slider or together with it. The menu always shows the active scene, also if it was started somewhere else. The tile gets one line higher.
 
-<img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/scenes.png" width="412" alt="A tile with scenes, and one with the slider and scenes">
+<img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/scenes.png" width="412" alt="A tile with the slider and the scene menu, and a narrow one with only the scene menu">
 
 ```yaml
 type: custom:hue-room-tile
@@ -61,7 +63,7 @@ show: scenes
 
 ### Position of the slider
 
-With the slider on its own line or without it, the tile also fits half the width.
+With the slider on its own line or without it, the tile takes half the width.
 
 ![The three positions of the slider: next to the name, below it, and none](https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/slider-position.png)
 
@@ -87,7 +89,7 @@ hold_action:
 
 ### The content of the pop-up as a card
 
-**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name` and `icon`.
+**Hue Room Lights** shows what the pop-up shows directly on the dashboard, for example on a wall tablet. It takes `entity`, `name`, `icon`, `slider_color` and `turn_on_scene`.
 
 ```yaml
 type: custom:hue-room-lights
@@ -96,14 +98,15 @@ entity: light.living_room
 
 ## How it behaves
 
-- **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off.
+- **Icon**: switches the room or the light on or off. Hue restores the last color and brightness of each light. Switching on a room switches on all of its lights, also those that a scene had left off. With `turn_on_scene`, it starts that scene instead, and only the lights of the scene come on.
 - **Name**: opens the pop-up (tile) or the light's details (pop-up). The arrow in the details goes back to the room. Swiping down or the back button closes everything.
 - **Room slider**: only changes lights that are on. If no light is on, it switches on the whole room at that brightness. By default, its gradient has the colors of the lights that are on, sorted like a rainbow. `slider_color` changes that, here and for "All lights" in the pop-up. The icon and the single lights keep their own color.
+- **Color temperature** (at the bottom of the pop-up): unfold it for a slider from warm to cold white, for the lights that are on. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The handle shows the average of the lights that are white now. Rooms without such lights do not have it.
 - **Hiding a light or scene**: turn off **Visible** in its settings in Home Assistant, and it disappears from the pop-up. A hidden light still belongs to the room, so the room's switch and slider include it.
-- **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette.
+- **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette. The menu on the tile says "Scenes" while none is active.
 - **Languages**: English, Dutch, French, German, Italian and Spanish. Other languages show the few texts of the card in English.
 
-The pop-up, the slider and the switch are Home Assistant's own elements. They are not an official interface for custom cards. If an update removes them, the card falls back to the light's details and to plain browser controls.
+The pop-up, the slider, the switch and the drop-down menu are Home Assistant's own elements. They are not an official interface for custom cards. If an update removes them, the card falls back to the light's details and to plain browser controls.
 
 Every change is tested automatically in several versions of Home Assistant, see [tests](https://github.com/dfritsch86/hue-room-tile/tree/main/tests). The [changelog](https://github.com/dfritsch86/hue-room-tile/blob/main/CHANGELOG.md) lists what is new.
 

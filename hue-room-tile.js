@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
 
   // ---------------------------------------------------------------- helpers
 
@@ -17,9 +17,11 @@
     if (cls) node.className = cls;
     return Object.assign(node, props);
   };
+  const PALETTE = 'mdi:palette';
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
   const isOn = (st) => !!st && st.state === 'on';
   const isGone = (st) => !st || st.state === 'unavailable';
+  const hasWhites = (st) => (st.attributes.supported_color_modes || []).includes('color_temp');
   const isDimmable = (st) => (st.attributes.supported_color_modes || []).some((m) => m !== 'onoff');
   const pct = (st) => clamp(Math.round((st.attributes.brightness || 0) / 2.55), 1, 100);
   const nameOf = (st) => st.attributes.friendly_name || st.entity_id;
@@ -67,6 +69,18 @@
     return CSS.supports('color', value) ? value : undefined;
   }
 
+  // Warm to cold white as Home Assistant paints it.
+  function whiteRgb(kelvin) {
+    const t = kelvin / 100;
+    const warm = t <= 66;
+    return [
+      warm ? 255 : 329.698727446 * (t - 60) ** -0.1332047592,
+      warm ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755148492,
+      t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307,
+    ].map((c) => Math.round(clamp(c, 0, 255)));
+  }
+  const whiteGradient = (min, max) => Array.from({ length: 11 }, (_, i) => `rgb(${whiteRgb(min + ((max - min) * i) / 10).join(',')})`).join(', ');
+
   // New brightness (in %) for lights that are on, so that their average becomes `target` and
   // they keep their proportions. A light that reaches 100 % stops there, the others go on.
   function scaleBrightness(levels, target) {
@@ -104,7 +118,7 @@
       return {
         id: e.entity_id,
         name,
-        icon: e.icon || st.attributes.icon || 'mdi:palette',
+        icon: e.icon || st.attributes.icon || PALETTE,
         gone: isGone(st),
         active: isOn(group) && (st.attributes.is_active === true || name === activeName),
       };
@@ -112,47 +126,61 @@
     const on = lights.filter(isOn);
     const dimmed = on.filter((st) => isDimmable(st) && st.attributes.brightness);
     const average = dimmed.length ? Math.round(dimmed.reduce((sum, st) => sum + pct(st), 0) / dimmed.length) : 0;
-    return { group, lights, listed, scenes, on, dimmed, average, select: select && select.entity_id };
+    // The range of whites comes from the lights, because Hue reports a far wider one for some rooms.
+    const whites = lights.filter((st) => hasWhites(st) && !isGone(st));
+    const range = whites.length && [
+      Math.min(...whites.map((st) => st.attributes.min_color_temp_kelvin || 2000)),
+      Math.max(...whites.map((st) => st.attributes.max_color_temp_kelvin || 6535)),
+    ];
+    const kelvins = whites.filter((st) => isOn(st) && st.attributes.color_temp_kelvin).map((st) => st.attributes.color_temp_kelvin);
+    const kelvin = kelvins.length ? Math.round(kelvins.reduce((sum, k) => sum + k, 0) / kelvins.length) : undefined;
+    return { group, lights, listed, scenes, on, dimmed, average, whites, range, kelvin, select: select && select.entity_id };
   }
 
   // The few words Home Assistant has no translation for. Everything else comes from it.
   const TEXT = {
-    en: { scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
+    en: { start: 'Scene when switching on', started: 'Default: none, Hue restores the last state of the lights',
+      scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
       room: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights',
       slider: 'Slider position', inline: 'Next to the name', bottom: 'Below the name',
       show: 'Show on the tile', justSlider: 'Slider', both: 'Slider and scenes', nothing: 'Nothing',
       shown: 'Default: slider', position: 'Default: next to the name',
       color: 'Slider color', gradient: 'Gradient',
       state: 'State color: the color of the lights, as on Home Assistant tiles' },
-    de: { scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
+    de: { start: 'Szene beim Einschalten', started: 'Standard: keine, Hue stellt den letzten Zustand der Lampen wieder her',
+      scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
       room: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen',
       slider: 'Position des Reglers', inline: 'Neben dem Namen', bottom: 'Unter dem Namen',
       show: 'Auf der Kachel anzeigen', justSlider: 'Regler', both: 'Regler und Szenen', nothing: 'Nichts',
       shown: 'Standard: Regler', position: 'Standard: neben dem Namen',
       color: 'Farbe des Reglers', gradient: 'Farbverlauf',
       state: 'Zustandsfarbe: die Farbe der Lampen, wie bei den Kacheln von Home Assistant' },
-    es: { scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
+    es: { start: 'Escena al encender', started: 'Por defecto: ninguna, Hue restaura el último estado de las luces',
+      scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
       room: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces',
       slider: 'Posición del control deslizante', inline: 'Junto al nombre', bottom: 'Debajo del nombre',
       show: 'Mostrar en la tarjeta', justSlider: 'Control deslizante', both: 'Control deslizante y escenas', nothing: 'Nada',
       shown: 'Por defecto: control deslizante', position: 'Por defecto: junto al nombre',
       color: 'Color del control deslizante', gradient: 'Degradado',
       state: 'Color del estado: el color de las luces, como en las tarjetas de Home Assistant' },
-    fr: { scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
+    fr: { start: 'Scène à l\'allumage', started: 'Par défaut : aucune, Hue rétablit le dernier état des lampes',
+      scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
       room: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes',
       slider: 'Position du curseur', inline: 'À côté du nom', bottom: 'Sous le nom',
       show: 'Afficher sur la tuile', justSlider: 'Curseur', both: 'Curseur et scènes', nothing: 'Rien',
       shown: 'Par défaut : curseur', position: 'Par défaut : à côté du nom',
       color: 'Couleur du curseur', gradient: 'Dégradé',
       state: 'Couleur de l\'état : la couleur des lampes, comme sur les tuiles de Home Assistant' },
-    it: { scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
+    it: { start: 'Scena all\'accensione', started: 'Predefinito: nessuna, Hue ripristina l\'ultimo stato delle luci',
+      scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
       room: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci',
       slider: 'Posizione del cursore', inline: 'Accanto al nome', bottom: 'Sotto il nome',
       show: 'Mostra nel riquadro', justSlider: 'Cursore', both: 'Cursore e scene', nothing: 'Niente',
       shown: 'Predefinito: cursore', position: 'Predefinito: accanto al nome',
       color: 'Colore del cursore', gradient: 'Sfumatura',
       state: 'Colore dello stato: il colore delle luci, come nei riquadri di Home Assistant' },
-    nl: { scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
+    nl: { start: 'Scène bij inschakelen', started: 'Standaard: geen, Hue herstelt de laatste stand van de lampen',
+      scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
       room: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen',
       slider: 'Positie van de schuifregelaar', inline: 'Naast de naam', bottom: 'Onder de naam',
       show: 'Tonen op de tegel', justSlider: 'Schuifregelaar', both: 'Schuifregelaar en scènes', nothing: 'Niets',
@@ -202,6 +230,7 @@
           include_state: true,
           extra_options: [{ value: 'gradient', label: text.gradient, icon: 'mdi:gradient-horizontal' }],
         } } },
+        { name: 'turn_on_scene', selector: { entity: { filter: { domain: 'scene', integration: 'hue' } } } },
         ...(tile ? [
           { name: 'show', selector: dropdown({ slider: text.justSlider, scenes: text.scenes, slider_and_scenes: text.both, nothing: text.nothing }) },
           { name: 'slider_position', selector: dropdown({ inline: text.inline, bottom: text.bottom }),
@@ -212,8 +241,8 @@
         ] : []),
       ],
       // Undefined keeps Home Assistant's own, translated label.
-      computeLabel: (field) => ({ entity: text.room, slider_color: text.color, show: text.show, slider_position: text.slider })[field.name],
-      computeHelper: (field) => ({ slider_color: text.state, show: text.shown, slider_position: text.position, tap_action: text.tap })[field.name],
+      computeLabel: (field) => ({ entity: text.room, turn_on_scene: text.start, slider_color: text.color, show: text.show, slider_position: text.slider })[field.name],
+      computeHelper: (field) => ({ turn_on_scene: text.started, slider_color: text.state, show: text.shown, slider_position: text.position, tap_action: text.tap })[field.name],
     };
   }
 
@@ -235,13 +264,13 @@
     });
   }
 
-  // The slider, the switch and the buttons are Home Assistant's own elements. It loads them on demand, so
+  // The slider, the switch and the drop-down menu are Home Assistant's own elements. It loads them on demand, so
   // ask for the tile features that use them.
   let controls;
   function loadControls(entity) {
     if (!controls && window.loadCardHelpers) {
       controls = window.loadCardHelpers().then((helpers) => {
-        for (const type of ['light-brightness', 'toggle', 'button']) {
+        for (const type of ['light-brightness', 'toggle', 'select-options']) {
           helpers.createCardElement({ type: 'tile', entity, features: [{ type }] });
         }
       }).catch(() => { controls = undefined; });
@@ -308,6 +337,12 @@
       transition: opacity .18s ease-in-out, display .18s allow-discrete, overlay .18s allow-discrete; }
     .bubble:popover-open { opacity: 1; }
     @starting-style { .bubble:popover-open { opacity: 0; } }
+    /* Warm to cold white, like the tile feature of Home Assistant. */
+    .fold { margin-top: 8px; }
+    ha-control-slider.whites { display: block; width: 100%; margin: 4px 0 12px; --control-slider-color: var(--color); --control-slider-background: linear-gradient(to right, var(--whites));
+      --control-slider-background-opacity: 1; --control-slider-inset-shadow: inset 0 1px 3px rgba(0, 0, 0, .08); }
+    ha-control-slider.whites:dir(rtl) { --control-slider-background: linear-gradient(to left, var(--whites)); }
+    ha-control-slider.whites.inactive { filter: saturate(.5); --control-slider-background-opacity: .4; }
     ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
     input { flex: none; margin: 0; accent-color: var(--hue-room-slider-color, var(--color)); }
@@ -326,15 +361,12 @@
     .scene.active .dot { background: var(--color); color: #fff; }
     .scene.active .dot::before { opacity: 0; }
     .scene span { width: 72px; margin: 0 -12px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
-    /* The scenes on the tile: Home Assistant's own buttons, side by side as far as the edges of the
-       tile and scrolling if there are more. A finger needs no scroll bar, a mouse does. */
-    .strip { position: relative; z-index: 1; flex: none; display: flex; gap: 8px; padding: 0 12px 12px; overflow-x: auto;
-      overscroll-behavior-x: contain; scrollbar-width: none; }
-    @media (pointer: fine) { .strip { scrollbar-width: thin; padding-bottom: 4px; margin-bottom: 4px; } }
-    .strip ha-control-button { flex: none; width: auto; height: 42px; font-size: 14px; white-space: nowrap;
-      --control-button-padding: 0 14px; --control-button-border-radius: 12px; --control-button-background-color: var(--state-inactive-color, #9e9e9e); }
-    .strip ha-control-button.active { --control-button-background-color: var(--color); --control-button-background-opacity: 1; --control-button-icon-color: #fff; }
-    .strip ha-icon { margin-inline-end: 8px; }
+    /* The scenes on the tile: a drop-down menu, with the sizes of a tile feature. */
+    .menu { position: relative; z-index: 1; flex: none; display: block; box-sizing: border-box; width: calc(100% - 24px);
+      height: 42px; margin: 0 12px 12px; line-height: 1.2; --control-select-menu-height: 42px;
+      --control-select-menu-border-radius: 12px; --control-select-menu-focus-color: var(--color); }
+    select.menu { padding: 0 10px; border: 0; border-radius: 12px; font: inherit; font-size: 14px;
+      color: var(--primary-text-color); background: var(--secondary-background-color); }
     .error { padding: 16px; color: var(--error-color); }
   `;
 
@@ -498,6 +530,49 @@
     }
   }
 
+  // The slider from warm to cold white, folded away. Without Home Assistant's slider there is none.
+  class Whites {
+    constructor(onKelvin) {
+      this.root = el('ha-expansion-panel', 'fold', { outlined: true });
+      this.slider = el('ha-control-slider', 'whites', { mode: 'cursor', unit: 'K' });
+      this.root.append(this.slider);
+      this.slider.addEventListener('slider-moved', (ev) => {
+        this.moving = ev.detail.value !== undefined;
+        if (!this.moving) queueMicrotask(() => this.update(this.last));
+      });
+      this.slider.addEventListener('value-changed', (ev) => {
+        const value = Number(ev.detail.value);
+        this.moving = false;
+        if (!value) return;
+        // Keep the chosen value until the lights have reported theirs.
+        this.held = value;
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => { this.held = undefined; this.update(this.last); }, 2500);
+        onKelvin(value);
+      });
+      replaceIfMissing('ha-control-slider', () => this.root.remove());
+      replaceIfMissing('ha-expansion-panel', () => {
+        const details = el('details', 'fold');
+        details.append(this.summary = el('summary', '', { textContent: this.last ? this.last.label : '' }), this.slider);
+        this.root.replaceWith(details);
+        this.root = details;
+      });
+    }
+
+    update(v) {
+      this.last = v;
+      if (this.moving) return;
+      const [min, max] = v.range;
+      this.root.header = v.label;
+      if (this.summary) this.summary.textContent = v.label;
+      Object.assign(this.slider, { min, max, label: v.label, ariaLabel: v.label, locale: v.locale, disabled: v.gone, showHandle: v.on,
+        value: this.held !== undefined ? this.held : v.kelvin });
+      this.slider.classList.toggle('inactive', !v.on && !v.gone);
+      this.slider.style.setProperty('--color', v.color);
+      this.slider.style.setProperty('--whites', whiteGradient(min, max));
+    }
+  }
+
   // ---------------------------------------------------------------- the cards
 
   class HueRoomBase extends HTMLElement {
@@ -505,6 +580,8 @@
       if (!config || typeof config.entity !== 'string' || !config.entity.startsWith('light.')) {
         throw new Error('Set entity to a Hue room, for example light.living_room');
       }
+      const { turn_on_scene: scene } = config;
+      if (scene && !String(scene).startsWith('scene.')) throw new Error('Set turn_on_scene to a scene, for example scene.living_room_relax');
       this._config = config;
       this._shape = undefined;
       this._update();
@@ -551,7 +628,7 @@
       this._watch = room.error ? [this._config.entity]
         : [this._config.entity, room.select, ...room.lights.map((l) => l.entity_id), ...room.scenes.map((s) => s.id)].filter(Boolean);
       loadControls(this._config.entity);
-      const shape = room.error || JSON.stringify([language, room.listed.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id)]);
+      const shape = room.error || JSON.stringify([language, room.listed.map((l) => [l.entity_id, isDimmable(l)]), room.scenes.map((s) => s.id), !!room.range]);
       if (shape !== this._shape) {
         this._shape = shape;
         if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -570,6 +647,15 @@
 
     _switch(id, on) {
       this._call('light', on ? 'turn_on' : 'turn_off', { entity_id: id });
+    }
+
+    // With a scene of its own, the room comes on as that scene has it. A scene that no longer
+    // exists must not keep the room dark.
+    _switchRoom() {
+      const { group, on } = this._room;
+      const scene = this._config.turn_on_scene;
+      if (!on.length && scene && !isGone(this._data.states[scene])) this._call('scene', 'turn_on', { entity_id: scene });
+      else this._switch(group.entity_id, !on.length);
     }
 
     _moreInfo(entityId) {
@@ -592,10 +678,24 @@
       for (const [level, ids] of byLevel) this._call('light', 'turn_on', { entity_id: ids, brightness_pct: level });
     }
 
+    // Like the brightness: only lights that are on, or the whole room if none is. Each light gets
+    // a white that it can show.
+    _setRoomWhite(kelvin) {
+      const { whites } = this._room;
+      const lit = whites.filter(isOn);
+      const byWhite = new Map();
+      for (const st of lit.length ? lit : whites) {
+        const { min_color_temp_kelvin: min = kelvin, max_color_temp_kelvin: max = kelvin } = st.attributes;
+        const own = clamp(kelvin, min, max);
+        byWhite.set(own, [...(byWhite.get(own) || []), st.entity_id]);
+      }
+      for (const [own, ids] of byWhite) this._call('light', 'turn_on', { entity_id: ids, color_temp_kelvin: own });
+    }
+
     _roomRow(onInfo, slider = true, more) {
       return new Row({
         ...more,
-        onIcon: () => this._switch(this._room.group.entity_id, !this._room.on.length),
+        onIcon: () => this._switchRoom(),
         onInfo,
         onLevel: slider && ((value) => this._setRoomLevel(value)),
       });
@@ -645,9 +745,9 @@
 
     connectedCallback() {
       if (this._dialog || !this.params) return;
-      const { entity, title, icon, slider_color, tile } = this.params;
+      const { entity, title, icon, slider_color, turn_on_scene, tile } = this.params;
       const card = el('hue-room-lights');
-      card.setConfig({ entity, icon, slider_color });
+      card.setConfig({ entity, icon, slider_color, turn_on_scene });
       this._dialog = el('ha-adaptive-dialog', '', { headerTitle: title, width: 'medium' });
       this._dialog.append(card);
       this._dialog.addEventListener('closed', (ev) => {
@@ -784,11 +884,10 @@
 
     getCardSize() { return 1 + (this._position === 'bottom') + this._hasScenes; }
 
-    // Half the width like Home Assistant's own tile, unless the slider is next to the name or the
-    // scenes need the room.
+    // Half the width like Home Assistant's own tile, unless the slider is next to the name.
     getGridOptions() {
       const rows = this.getCardSize();
-      return { columns: this._position === 'inline' || this._hasScenes ? 12 : 6, rows, min_columns: 6, min_rows: rows };
+      return { columns: this._position === 'inline' ? 12 : 6, rows, min_columns: 6, min_rows: rows };
     }
 
     _build(card, room) {
@@ -803,22 +902,32 @@
         { onHold: run('hold'), onDouble: run('double_tap') });
       this._row.root.classList.add(this._position);
       card.append(this._row.root);
-      this._scenes = this._hasScenes ? room.scenes.map((s) => {
-        const button = el('ha-control-button', '', { onclick: () => this._call('scene', 'turn_on', { entity_id: s.id }) });
-        const icon = el('ha-icon');
-        const label = el('span');
-        button.append(icon, label);
-        return { button, icon, label };
-      }) : [];
-      if (this._watchSize) this._watchSize.disconnect();
-      if (!this._scenes.length) return;
-      this._strip = el('div', 'strip');
-      this._strip.append(...this._scenes.map((s) => s.button));
-      card.append(this._strip);
-      // The buttons get their width once Home Assistant has loaded them.
-      this._active = undefined;
-      this._watchSize = new ResizeObserver(() => this._reveal());
-      for (const { button } of this._scenes) this._watchSize.observe(button);
+      this._menu = undefined;
+      this._options = undefined;
+      if (!this._hasScenes) return;
+      this._menu = el('ha-control-select-menu', 'menu', { showArrow: true });
+      // The icon while no scene is active, or if the scenes have no icons of their own.
+      this._menu.append(el('ha-icon', '', { slot: 'icon', icon: PALETTE }));
+      this._menu.addEventListener('wa-select', (ev) => this._startScene(ev.detail.item.value));
+      card.append(this._menu);
+      replaceIfMissing('ha-control-select-menu', () => {
+        if (!this._menu) return;
+        const select = el('select', 'menu');
+        select.addEventListener('change', () => this._startScene(select.value));
+        this._menu.replaceWith(select);
+        this._menu = select;
+        this._options = undefined;
+        this._fillMenu(this._room);
+      });
+    }
+
+    _startScene(id) {
+      this._call('scene', 'turn_on', { entity_id: id });
+      // Show the chosen scene until Hue has reported it as active.
+      this._chosen = id;
+      clearTimeout(this._chosenTimer);
+      this._chosenTimer = setTimeout(() => { this._chosen = undefined; this._update(); }, 2500);
+      this._fillMenu(this._room);
     }
 
     _openLights() {
@@ -837,6 +946,7 @@
             title: this._name(),
             icon: this._config.icon,
             slider_color: this._config.slider_color,
+            turn_on_scene: this._config.turn_on_scene,
           },
         },
         bubbles: true,
@@ -846,30 +956,37 @@
 
     _fill(room) {
       this._fillRoom(this._row, room, this._name(), this._roomIcon());
-      if (!this._scenes.length) return;
-      this._strip.style.setProperty('--color', colorOf(room.group));
-      this._scenes.forEach(({ button, icon, label }, i) => {
-        const s = room.scenes[i];
-        button.classList.toggle('active', s.active);
-        button.disabled = s.gone;
-        icon.icon = s.icon;
-        label.textContent = s.name;
-      });
-      const active = room.scenes.findIndex((s) => s.active);
-      if (active === this._active) return;
-      this._active = active;
-      this._reveal('smooth');
+      if (this._menu) this._fillMenu(room);
     }
 
-    // Scrolls the strip, and only the strip, until the active scene can be seen.
-    _reveal(behavior = 'instant') {
-      const scene = this._scenes[this._active];
-      if (!scene) return;
-      const box = this._strip.getBoundingClientRect();
-      const button = scene.button.getBoundingClientRect();
-      const before = button.left - box.left - 12;
-      const after = button.right - box.right + 12;
-      if (before < 0 || after > 0) this._strip.scrollBy({ left: before < 0 ? before : Math.min(after, before), behavior });
+    _fillMenu(room) {
+      const menu = this._menu;
+      const scenes = room.scenes.filter((s) => !s.gone);
+      // The palette in front of every scene would only be noise.
+      const icons = scenes.some((s) => s.icon !== PALETTE);
+      const options = scenes.map((s) => ({ value: s.id, label: s.name, ...(icons && { icon: s.icon }) }));
+      const native = menu.localName === 'select';
+      // Only if they have changed, to leave an open menu alone.
+      const key = JSON.stringify(options);
+      if (key !== this._options) {
+        this._options = key;
+        if (native) {
+          menu.replaceChildren(el('option', '', { value: '', textContent: this._text.scenes, hidden: true }),
+            ...options.map((o) => el('option', '', { value: o.value, textContent: o.label })));
+        } else menu.options = options;
+      }
+      const active = scenes.find((s) => s.active);
+      if (active && active.id === this._chosen) this._chosen = undefined;
+      const value = this._chosen || (active && active.id) || '';
+      menu.style.setProperty('--color', colorOf(room.group));
+      menu.disabled = !scenes.length;
+      menu.value = value;
+      if (native) menu.ariaLabel = this._text.scenes;
+      else {
+        // Without an active scene, the label takes the place of its name.
+        menu.label = this._text.scenes;
+        menu.hideLabel = !!value;
+      }
     }
   }
 
@@ -884,6 +1001,7 @@
       card.classList.add('plain');
       this._row = this._roomRow(() => this._moreInfo(this._config.entity));
       card.append(this._row.root);
+      this._whites = room.range ? new Whites((kelvin) => this._setRoomWhite(kelvin)) : undefined;
       this._scenes = room.scenes.map((s) => {
         const button = el('button', 'scene', { type: 'button', onclick: () => this._call('scene', 'turn_on', { entity_id: s.id }) });
         const dot = el('div', 'dot');
@@ -911,10 +1029,23 @@
       if (this._lights.length) {
         card.append(el('h3', '', { textContent: this._text.lights }), ...this._lights.map((r) => r.root));
       }
+      if (this._whites) card.append(this._whites.root);
     }
 
     _fill(room) {
       this._fillRoom(this._row, room, this._config.name ? this._name() : this._text.all, this._roomIcon());
+      if (this._whites) {
+        const { localize, locale } = this._data.i18n;
+        this._whites.update({
+          range: room.range,
+          kelvin: room.kelvin,
+          color: colorOf(room.group),
+          on: room.whites.some(isOn),
+          gone: isGone(room.group),
+          label: localize('ui.card.light.color_temperature'),
+          locale,
+        });
+      }
       if (this._scenes.length) this._sceneBox.style.setProperty('--color', colorOf(room.group));
       room.scenes.forEach((s, i) => {
         const { button, icon, label } = this._scenes[i];

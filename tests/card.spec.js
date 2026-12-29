@@ -196,59 +196,141 @@ test.describe('Actions', () => {
   });
 });
 
+test.describe('Tile with a scene for switching on', () => {
+  test('starts it instead of all lights', async ({ page }) => {
+    await open(page, 'tiles');
+    await tile(page, 12).locator('.icon').click();
+    await expect(tile(page, 12).locator('.state')).toHaveText('Off');
+    await tile(page, 12).locator('.icon').click();
+    await expect(tile(page, 12).locator('.state')).toHaveText('3 of 6 on · 55%');
+    expect(await home.levels('ceiling_1', 'shelf')).toEqual({ ceiling_1: 'off', shelf: 55 });
+  });
+
+  test('a scene that no longer exists does not keep the room dark', async ({ page }) => {
+    await open(page, 'tiles');
+    await tile(page, 13).locator('.icon').click();
+    await expect(tile(page, 13).locator('.state')).toHaveText('Off');
+    await tile(page, 13).locator('.icon').click();
+    await expect(tile(page, 13).locator('.state')).toHaveText(/^6 of 6 on/);
+  });
+});
+
 test.describe('Scenes on the tile', () => {
-  const strip = (page, index) => tile(page, index).locator('.strip');
-  const inside = async (page, index) => {
-    const outer = await strip(page, index).boundingBox();
-    const inner = await strip(page, index).locator('ha-control-button.active').boundingBox();
-    return inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width;
-  };
+  const menu = (page, index) => tile(page, index).locator('ha-control-select-menu');
+  const items = (page, index) => menu(page, index).locator('ha-dropdown-item');
 
   test('start a scene and show which one is active', async ({ page }) => {
     await open(page, 'tiles');
     await expect(tile(page, 9).locator('ha-control-slider')).toHaveCount(0);
-    await expect(strip(page, 9).locator('ha-control-button')).toHaveText(['Bright', 'Movie night', 'Relax', 'Sunset']);
-    await expect(strip(page, 9).locator('.active')).toHaveText('Sunset');
-    await expect.poll(() => inside(page, 9)).toBe(true);
+    await expect(menu(page, 9).locator('.value')).toHaveText('Sunset');
+    // Started somewhere else.
     await home.call('scene', 'turn_on', { entity_id: 'scene.living_room_bright' });
-    await expect(strip(page, 9).locator('.active')).toHaveText('Bright');
-    await expect.poll(() => inside(page, 9)).toBe(true);
-    await strip(page, 9).locator('ha-control-button', { hasText: 'Movie night' }).click();
+    await expect(menu(page, 9).locator('.value')).toHaveText('Bright');
+    await menu(page, 9).locator('button').click();
+    await expect(items(page, 9)).toHaveText(['Bright', 'Movie night', 'Relax', 'Sunset']);
+    await items(page, 9).filter({ hasText: 'Movie night' }).click();
+    await expect(menu(page, 9).locator('.value')).toHaveText('Movie night');
     await expect.poll(() => home.levels('floor_lamp', 'shelf')).toEqual({ floor_lamp: 25, shelf: 40 });
+    // Still the same once the chosen scene is no longer held.
+    await page.waitForTimeout(3000);
+    await expect(menu(page, 9).locator('.value')).toHaveText('Movie night');
     await expect(popup(page)).toHaveCount(0);
   });
 
-  test('scroll with a finger without starting anything', async ({ page }) => {
+  test('without an active scene the menu says what it is for', async ({ page }) => {
+    await open(page, 'tiles');
+    await tile(page, 9).locator('button.icon').click();
+    await expect(menu(page, 9).locator('.value')).toHaveCount(0);
+    await expect(menu(page, 9).locator('.label')).toHaveText('Scenes');
+    await expect(menu(page, 9).locator('.label')).toBeVisible();
+  });
+
+  test('many scenes scroll in the menu, which stays open and on the screen', async ({ page }) => {
     await open(page, 'tiles');
     await expect(tile(page, 10).locator('ha-control-slider')).toBeVisible();
-    await expect(strip(page, 10).locator('ha-control-button')).toHaveCount(20);
-    await strip(page, 10).scrollIntoViewIfNeeded();
-    const active = await strip(page, 10).locator('.active').allTextContents();
-    const from = await strip(page, 10).evaluate((node) => { node.scrollLeft = 0; return node.scrollLeft; });
-    const box = await strip(page, 10).boundingBox();
-    const touch = await page.context().newCDPSession(page);
-    const send = (type, x) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: box.y + 20 }] });
-    await send('touchStart', 300);
-    for (let i = 1; i <= 10; i++) {
-      await send('touchMove', 300 - i * 20);
-      await page.waitForTimeout(16);
-    }
-    await send('touchEnd');
-    expect(await strip(page, 10).evaluate((node) => node.scrollLeft)).toBeGreaterThan(from + 100);
-    await page.waitForTimeout(500);
-    expect(await strip(page, 10).locator('.active').allTextContents()).toEqual(active);
+    await menu(page, 10).scrollIntoViewIfNeeded();
+    await menu(page, 10).locator('button').click();
+    await expect(items(page, 10)).toHaveCount(20);
+    await expect(items(page, 10).first()).toBeVisible();
+    await home.call('light', 'turn_off', { entity_id: 'light.upstairs' });
+    await expect(tile(page, 10).locator('.state')).toHaveText('Off');
+    await expect(items(page, 10).first()).toBeVisible();
+    await items(page, 10).last().scrollIntoViewIfNeeded();
+    const box = await items(page, 10).last().boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(860);
+    expect(box.x + box.width).toBeLessThanOrEqual(412);
+    await items(page, 10).last().click();
+    await expect(tile(page, 10).locator('.state')).not.toHaveText('Off');
     await expect(popup(page)).toHaveCount(0);
-    expect(await page.evaluate(() => document.scrollingElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
   test('a room without scenes has no empty line', async ({ page }) => {
     await open(page, 'tiles');
-    await expect(strip(page, 11)).toHaveCount(0);
+    await expect(menu(page, 11)).toHaveCount(0);
     await expect(tile(page, 11).locator('.name')).toHaveText('No scenes');
   });
 });
 
 test.describe('Pop-up', () => {
+  const white = (page) => popup(page).locator('ha-control-slider.whites');
+
+  const unfold = async (page) => {
+    await expect(white(page)).toBeHidden();
+    await popup(page).locator('.fold').getByText('Color temperature').click();
+    await expect(white(page)).toBeVisible();
+    await white(page).scrollIntoViewIfNeeded();
+    // Until it has unfolded.
+    await page.waitForTimeout(600);
+  };
+
+  test('makes the lights that are on warmer or colder', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await unfold(page);
+    // All lights show a color: nothing to point at.
+    await expect(white(page).locator('.slider-track-cursor')).toHaveCount(0);
+    expect(await white(page).evaluate((node) => [node.min, node.max])).toEqual([2000, 6535]);
+    await drag(page, white(page), 0.75);
+    await expect.poll(async () => (await home.whites('floor_lamp'))[0]).toBeGreaterThan(5000);
+    const [floor, shelf, sofa, ceiling] = await home.whites('floor_lamp', 'shelf', 'sofa_lamp', 'ceiling_1');
+    expect([shelf, sofa, ceiling]).toEqual([floor, floor, null]);
+    expect(await home.levels('floor_lamp', 'shelf', 'ceiling_1')).toEqual({ floor_lamp: 80, shelf: 47, ceiling_1: 'off' });
+    await expect(white(page).locator('.slider-track-cursor')).toBeVisible();
+    // Each light gets a white that it can show.
+    await drag(page, white(page), 0.005);
+    await expect.poll(() => home.whites('sofa_lamp')).toEqual([2200]);
+    expect((await home.whites('floor_lamp'))[0]).toBeLessThan(2100);
+    // Changed somewhere else.
+    await page.waitForTimeout(2800);
+    await home.call('light', 'turn_on', { entity_id: ['light.floor_lamp', 'light.shelf', 'light.sofa_lamp'], color_temp_kelvin: 4000 });
+    await expect.poll(() => white(page).evaluate((node) => node.value)).toBe(4000);
+  });
+
+  test('the white slider switches on a dark room', async ({ page }) => {
+    await home.call('light', 'turn_off', { entity_id: 'light.living_room' });
+    await open(page);
+    await openRoom(page);
+    await unfold(page);
+    await expect(white(page)).toHaveClass(/inactive/);
+    await drag(page, white(page), 0.5);
+    await expect.poll(async () => (await home.whites('ceiling_1', 'shelf')).every((k) => k > 4000 && k < 4500)).toBe(true);
+  });
+
+  test('a room without white lights has no white slider', async ({ page }) => {
+    await open(page, 'tiles');
+    await openRoom(page, 5);
+    await expect(popup(page).locator('.fold')).toHaveCount(0);
+  });
+
+  test('its switch starts the scene for switching on', async ({ page }) => {
+    await open(page, 'tiles');
+    await openRoom(page, 12);
+    await row(page, 'All lights').locator('.icon').click();
+    await expect(row(page, 'All lights').locator('.state')).toHaveText('Off');
+    await row(page, 'All lights').locator('.icon').click();
+    await expect(popup(page).locator('.scene.active')).toHaveText('Relax');
+  });
+
   test('lists scenes and lights and shows the active scene', async ({ page }) => {
     await open(page);
     await openRoom(page);
@@ -437,6 +519,7 @@ test.describe('Settings', () => {
     await expect(editor.getByText('Slider position').first()).toBeVisible();
     await expect(editor.getByText('Show on the tile').first()).toBeVisible();
     await expect(editor.getByText('Tap behavior').first()).toBeVisible();
+    await expect(editor.getByText('Scene when switching on').first()).toBeVisible();
     await editor.locator('ha-color-picker').click();
     await page.locator('ha-color-picker ha-combo-box-item', { hasText: 'Pink' }).last().click();
     await expect(page.locator('hue-room-tile').last().locator('ha-control-slider .slider-track-bar'))
@@ -451,6 +534,8 @@ test('The room as a card shows everything on the dashboard', async ({ page }) =>
   await open(page, 'lights');
   await expect(page.locator('hue-room-lights .scene')).toHaveCount(4);
   await expect(page.locator('hue-room-lights .row')).toHaveCount(7);
+  await page.locator('hue-room-lights .fold').getByText('Color temperature').click();
+  await expect(page.locator('hue-room-lights .whites')).toBeVisible();
 });
 
 for (const [language, on, all] of [['de', '4 von 6 an · 62 %', 'Alle Lampen'], ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes'], ['pl', '4 of 6 on · 62%', 'All lights']]) {

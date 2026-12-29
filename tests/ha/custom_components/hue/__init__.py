@@ -16,7 +16,7 @@ BLUE, CYAN, WHITE = (70, 90, 255), (60, 200, 235), (255, 214, 170)
 
 
 def light(name, on=False, level=100, color=WHITE, **more):
-    return {"name": name, "on": on, "level": level, "color": color, **more}
+    return {"name": name, "on": on, "level": level, "color": color, "kelvin": None, **more}
 
 
 # A scene: level and color of each light that it switches on. All others go off.
@@ -27,11 +27,11 @@ ROOMS = {
         "icon": "mdi:sofa",
         "active": "Sunset",
         "lights": {
-            "ceiling_1": light("Ceiling 1"),
-            "ceiling_2": light("Ceiling 2"),
-            "floor_lamp": light("Floor lamp", True, 80, ORANGE),
-            "shelf": light("Shelf", True, 47, PURPLE),
-            "sofa_lamp": light("Sofa lamp", True, 60, RED),
+            "ceiling_1": light("Ceiling 1", whites=(2000, 6535)),
+            "ceiling_2": light("Ceiling 2", whites=(2000, 6535)),
+            "floor_lamp": light("Floor lamp", True, 80, ORANGE, whites=(2000, 6535)),
+            "shelf": light("Shelf", True, 47, PURPLE, whites=(2000, 6535)),
+            "sofa_lamp": light("Sofa lamp", True, 60, RED, whites=(2200, 6500)),
             "window_plug": light("Window plug", True, dimmable=False),
         },
         "scenes": {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 (2026-12-29)
+
+**New**
+- **Scene when switching on**: choose a scene in the card's settings, and the icon starts it when it switches the room on. Lights that the scene leaves off stay off. In YAML: `turn_on_scene`.
+- A slider from warm to cold white for the whole room: unfold **Color temperature** at the bottom of the pop-up. Lights that are off stay off, unless the whole room is off.
+
+**Changed**
+- The scenes on the tile are now a drop-down menu instead of a row of buttons. Choose a scene to start it. The menu always shows the active scene, also if it was started in the Hue app or with a switch.
+- A tile with scenes and without the slider next to the name now takes half the width by default. A width that you have set yourself stays.
+
 ## 0.7.0 (2026-12-29)
 
 **New**

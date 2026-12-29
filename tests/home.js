@@ -21,6 +21,8 @@ const CARDS = [
   { entity: 'light.living_room', name: 'Scenes', show: 'scenes' },
   { entity: 'light.upstairs', name: 'Many scenes', show: 'slider_and_scenes' },
   { entity: 'light.study', name: 'No scenes', show: 'scenes' },
+  { entity: 'light.living_room', name: 'With scene', turn_on_scene: 'scene.living_room_relax' },
+  { entity: 'light.living_room', name: 'Lost scene', turn_on_scene: 'scene.gone' },
 ].map((card) => ({ type: 'custom:hue-room-tile', ...card }));
 
 const view = (viewPath, cards) => ({ title: viewPath, path: viewPath, type: 'sections', sections: [{ type: 'grid', cards }] });
@@ -114,4 +116,8 @@ async function levels(...names) {
     state.state === 'on' && state.attributes.brightness ? Math.round(state.attributes.brightness / 2.55) : state.state]));
 }
 
-module.exports = { URL: URL_, setUp, login, call, levels, reset: () => call('hue', 'reset') };
+// The white of each light in Kelvin, null if it shows a color or is off.
+const whites = (...names) => Promise.all(names.map(async (name) => (
+  await request(`/api/states/light.${name}`, undefined, login().token)).attributes.color_temp_kelvin ?? null));
+
+module.exports = { URL: URL_, setUp, login, call, levels, whites, reset: () => call('hue', 'reset') };

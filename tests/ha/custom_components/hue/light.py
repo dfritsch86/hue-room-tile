@@ -2,6 +2,7 @@
 
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.util.color import color_temperature_to_rgb
 
 from . import DOMAIN
 from .entity import PretendEntity
@@ -22,7 +23,10 @@ class Base(PretendEntity, LightEntity):
         if "brightness" in kwargs:
             light["level"] = max(1, round(kwargs["brightness"] / 2.55))
         if "rgb_color" in kwargs:
-            light["color"] = kwargs["rgb_color"]
+            light["color"], light["kelvin"] = kwargs["rgb_color"], None
+        if "color_temp_kelvin" in kwargs and "whites" in light:
+            light["kelvin"] = kwargs["color_temp_kelvin"]
+            light["color"] = tuple(round(c) for c in color_temperature_to_rgb(light["kelvin"]))
 
 
 class PretendLight(Base):
@@ -34,8 +38,19 @@ class PretendLight(Base):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, name)}, name=self.light["name"], model="Lamp")
         self._attr_entity_registry_visible_default = not self.light.get("hidden")
         mode = ColorMode.RGB if self.light.get("dimmable", True) else ColorMode.ONOFF
-        self._attr_color_mode = mode
+        self.mode = mode
         self._attr_supported_color_modes = {mode}
+        if "whites" in self.light:
+            self._attr_supported_color_modes = {mode, ColorMode.COLOR_TEMP}
+            self._attr_min_color_temp_kelvin, self._attr_max_color_temp_kelvin = self.light["whites"]
+
+    @property
+    def color_mode(self):
+        return ColorMode.COLOR_TEMP if self.light["kelvin"] else self.mode
+
+    @property
+    def color_temp_kelvin(self):
+        return self.light["kelvin"]
 
     @property
     def available(self):
@@ -74,6 +89,10 @@ class PretendGroup(Base):
         self.entity_id = f"light.{key}"
         self._attr_unique_id = f"{key}_group"
         self._attr_icon = self.room.get("icon")
+        if any("whites" in light for light in self.room["lights"].values()):
+            self._attr_supported_color_modes = {ColorMode.RGB, ColorMode.COLOR_TEMP}
+            # As wide as Hue reports it for some rooms.
+            self._attr_min_color_temp_kelvin, self._attr_max_color_temp_kelvin = 1000, 20000
 
     @property
     def lit(self):

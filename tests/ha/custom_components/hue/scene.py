@@ -28,5 +28,6 @@ class PretendScene(PretendEntity, Scene):
             light["on"] = name in wanted
             if name in wanted:
                 light["level"], light["color"] = wanted[name]
+                light["kelvin"] = None
         self.room["active"] = self._attr_name
         self.home.updated()
