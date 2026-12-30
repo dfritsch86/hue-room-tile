@@ -39,10 +39,11 @@
     return rgb.map((c) => Math.round(max - ((max - c) / (max - min)) * 0.4 * max));
   }
 
+  const LIGHT = 'var(--state-light-active-color, var(--amber-color, #ffc107))';
   function colorOf(st) {
     if (!isOn(st)) return 'var(--state-inactive-color, #9e9e9e)';
     const rgb = tileRgb(st);
-    return rgb ? `rgb(${rgb.join(',')})` : 'var(--state-light-active-color, var(--amber-color, #ffc107))';
+    return rgb ? `rgb(${rgb.join(',')})` : LIGHT;
   }
 
   // The colors of the lights that are on, as a gradient. Similar colors count once. They are in
@@ -419,8 +420,12 @@
       --control-slider-background-opacity: 1; --control-slider-inset-shadow: inset 0 1px 3px rgba(0, 0, 0, .08); }
     ha-control-slider.whites:dir(rtl) { --control-slider-background: linear-gradient(to left, var(--whites)); }
     ha-control-slider.whites.inactive { filter: saturate(.5); --control-slider-background-opacity: .4; }
-    ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: var(--color);
+    /* Three looks: the full color for on, a light one with a colored icon for off, and grey if it cannot be used. */
+    ha-control-switch { --control-switch-on-color: var(--color); --control-switch-off-color: color-mix(in srgb, var(--color) 35%, var(--card-background-color, #fff));
       --control-switch-thickness: 36px; --control-switch-border-radius: 12px; --control-switch-padding: 0px; }
+    ha-control-switch:not(.on) ha-icon { color: var(--color); }
+    ha-control-switch.gone { --control-switch-on-color: var(--disabled-color); --control-switch-off-color: var(--disabled-color); }
+    ha-control-switch.gone ha-icon { color: #fff; }
     h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--secondary-text-color); }
     /* The circles line up with the icons of the rows; a label may be wider than its circle. */
     .scenes { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 12px 28px; }
@@ -648,12 +653,17 @@
       if (!this.moving) this._showState(v);
       if (this.level) this.level.update(v);
       if (this.toggle) {
-        this.toggle.disabled = !!v.gone;
-        this.toggle.label = v.name;
-        this.toggle.ariaLabel = v.name;
-        this.toggle.checked = !!v.on;
+        updateSwitch(this.toggle, { on: !!v.on, gone: !!v.gone, name: v.name });
+        // The row of a light that is off is grey, but its switch can be used.
+        this.toggle.style.setProperty('--color', v.on ? v.color : LIGHT);
       }
     }
+  }
+
+  function updateSwitch(toggle, { on, gone, name }) {
+    Object.assign(toggle, { disabled: gone, checked: on, label: name, ariaLabel: name });
+    toggle.classList.toggle('on', on);
+    toggle.classList.toggle('gone', gone);
   }
 
   // The slider from warm to cold white, folded away.
@@ -746,7 +756,7 @@
       this.labels[1].parentElement.classList.toggle('unusable', !on);
       this.labels[0].textContent = text.movement;
       this.labels[1].textContent = text.speed;
-      Object.assign(this.toggle, { disabled: !usable, checked: on, label: text.movement, ariaLabel: text.movement });
+      updateSwitch(this.toggle, { on, gone: !usable, name: text.movement });
       // The handle takes a few pixels of its own: also while still, or the bar would move with every change.
       Object.assign(this.slider, { disabled: !on, value: usable ? speed : undefined, showHandle: usable, label: text.speed, ariaLabel: text.speed });
     }
