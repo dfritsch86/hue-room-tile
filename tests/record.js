@@ -5,7 +5,7 @@ const path = require('path');
 const home = require('./home.js');
 
 const WIDTH = 412;
-const HEIGHT = 780;
+const HEIGHT = 915;
 const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output'), 'frames');
 
 (async () => {
@@ -114,8 +114,13 @@ const frames = path.join(process.env.TEST_OUTPUT || path.join(__dirname, 'output
   // Warmer and colder.
   await tap(room.locator('.fold').getByText('Color temperature'), 0.5);
   await page.waitForTimeout(800);
-  await drag(room.locator('.whites'), 0.5, 0.95, 0.15);
-  await page.waitForTimeout(1000);
+  // A drag outside the picture would do nothing, and nobody would see it.
+  const whites = await room.locator('.whites').boundingBox();
+  if (whites.y + whites.height > HEIGHT) throw new Error('The color temperature slider is cut off: raise HEIGHT');
+  await drag(room.locator('.whites'), 0.5, 0.95);
+  await page.waitForTimeout(1200);
+  await drag(room.locator('.whites'), 0.95, 0.1);
+  await page.waitForTimeout(1200);
   await tap(room.locator('.scene', { hasText: 'Sunset' }).locator('.dot'));
   await page.waitForTimeout(1000);
   await tap(page.locator('hue-room-dialog ha-icon-button[data-dialog=close]').first());
