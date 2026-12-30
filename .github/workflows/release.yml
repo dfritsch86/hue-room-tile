@@ -23,10 +23,11 @@ jobs:
       - name: Check that the card and the changelog have the version of the tag
         run: |
           version="${GITHUB_REF_NAME#v}"
-          grep -qF "const VERSION = '$version';" hue-room-tile.js
+          # The card is the only .js file here.
+          grep -qF "const VERSION = '$version';" *.js
           sh .github/notes.sh "$version" | grep -q .
       - name: Create the release
-        run: sh .github/notes.sh "${GITHUB_REF_NAME#v}" | gh release create "$GITHUB_REF_NAME" hue-room-tile.js --verify-tag --title "$GITHUB_REF_NAME" --notes-file -
+        run: sh .github/notes.sh "${GITHUB_REF_NAME#v}" | gh release create "$GITHUB_REF_NAME" *.js --verify-tag --title "$GITHUB_REF_NAME" --notes-file -
       - name: Bring the text of older releases up to date
         run: |
           gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do

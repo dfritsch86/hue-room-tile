@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.12.0 (2026-12-30)
+
+**New**
+- Other cards and badges on the same page can open the pop-up, for example a badge of the room. See [Open it from elsewhere](https://github.com/dfritsch86/hue-room-tile#open-it-from-elsewhere).
+
+**Better**
+- The readme says at the top which integration the card needs, and has a section about the pop-up.
+
+**Fixed**
+- The pop-up no longer stops updating when the dashboard is rebuilt while it is open, for example after a lost connection. Everything in it stays up to date.
+
+**Changed**
+- The card now needs Home Assistant 2026.9 or newer (before: 2026.8).
+- From now on, Hue Room Tile, Dyson Tile and Heater Tile always have the same version number, because they share a part of their code.
+
 ## 0.11.0 (2026-12-30)
 
 **Better**

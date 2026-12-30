@@ -1,5 +1,5 @@
 {
-  "name": "hue-room-tile-tests",
+  "name": "card-tests",
   "private": true,
   "description": "Tests of the card in a real Home Assistant. The card itself needs none of this.",
   "scripts": { "test": "./run.sh" },

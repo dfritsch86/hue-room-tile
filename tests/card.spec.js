@@ -1,16 +1,19 @@
 const { test: base, expect } = require('playwright/test');
 const home = require('./home.js');
+const { cutOff, started, still, watch } = require('./test.js');
 
 // Each test starts with the same lights, in the size of a phone, and must not cause a page error.
 const test = base.extend({
   viewport: { width: 412, height: 860 },
   hasTouch: true,
   storageState: async ({}, use) => use(home.login().page),
-  page: async ({ page }, use) => {
+  page: async ({ page }, use, info) => {
+    const report = watch(page, info);
     const errors = [];
     page.on('pageerror', (error) => { if (/hue-room/.test(error.stack)) errors.push(error.stack); });
     await home.reset();
     await use(page);
+    report();
     expect(errors).toEqual([]);
   },
 });
@@ -19,8 +22,9 @@ const open = async (page, view = 'one') => {
   await page.goto(`${home.URL}/test-rooms/${view}`);
   await expect(page.locator('hue-room-tile, hue-room-lights').first()).toBeVisible({ timeout: 30000 });
   await expect(page.locator('ha-control-slider .slider').first()).toBeVisible({ timeout: 15000 });
+  await started(page);
   // Until nothing on the page moves any more.
-  await page.waitForTimeout(800);
+  await still(page.locator('hue-room-tile, hue-room-lights').last());
 };
 const tile = (page, index = 0) => page.locator('hue-room-tile').nth(index);
 const popup = (page) => page.locator('hue-room-dialog hue-room-lights');
@@ -34,7 +38,7 @@ const openRoom = async (page, index = 0) => {
   await tile(page, index).locator('.row > .background').click(NAME);
   await expect(popup(page).locator('.row').first()).toBeVisible();
   // Until the pop-up has stopped moving.
-  await page.waitForTimeout(600);
+  await still(popup(page).locator('.row').first());
 };
 const openLight = async (page, name) => {
   await row(page, name).locator('> .background').click(NAME);
@@ -327,15 +331,14 @@ test.describe('Scenes on the tile', () => {
     const moving = async () => (await home.state('light.living_room')).attributes.dynamics;
     for (const [scene, result] of [['Relax', false], ['Sunset', true]]) {
       await menu(page, 18).locator('button').click();
-      // Until the menu has opened.
-      await page.waitForTimeout(400);
+      await still(items(page, 18).first());
       await items(page, 18).filter({ hasText: scene }).click();
       await expect(menu(page, 18).locator('.value')).toHaveText(scene);
       await expect.poll(moving).toBe(result);
     }
     // Without the option it stands still.
     await menu(page, 9).locator('button').click();
-    await page.waitForTimeout(400);
+    await still(items(page, 9).first());
     await items(page, 9).filter({ hasText: 'Sunset' }).click();
     await expect.poll(moving).toBe(false);
   });
@@ -356,9 +359,26 @@ test.describe('Pop-up', () => {
     await popup(page).locator('.fold').getByText('Color temperature').click();
     await expect(white(page)).toBeVisible();
     await white(page).scrollIntoViewIfNeeded();
-    // Until it has unfolded.
-    await page.waitForTimeout(600);
+    await still(popup(page).locator('.fold').last());
+    await still(white(page));
   };
+
+  test('opens from a badge', async ({ page }) => {
+    await open(page, 'pill');
+    const badge = (index) => page.locator('hui-entity-badge').nth(index).click();
+    for (const [index, title] of [[0, 'Living room'], [1, 'Study']]) {
+      await badge(index);
+      await expect(popup(page).locator('.row').first()).toBeVisible();
+      expect(await dialog(page).evaluate((node) => node.headerTitle)).toBe(title);
+      await still(popup(page).locator('.row').first());
+      await page.keyboard.press('Escape');
+      await expect(page.locator('hue-room-dialog')).toHaveCount(0);
+    }
+    // Nothing without the card on the page. There is no sign for "nothing", so this has to wait.
+    await badge(2);
+    await page.waitForTimeout(800);
+    await expect(page.locator('hue-room-dialog')).toHaveCount(0);
+  });
 
   test('makes the lights that are on warmer or colder', async ({ page }) => {
     await open(page);
@@ -411,7 +431,7 @@ test.describe('Pop-up', () => {
     await expect(toggle).toBeHidden();
     await dynamics(page).getByText('Dynamic scene').click();
     await expect(toggle).toBeVisible();
-    await page.waitForTimeout(600);
+    await still(slider);
     // The speed only matters while the scene moves.
     expect(await slider.evaluate((node) => [node.disabled, node.value])).toEqual([true, 60]);
     await toggle.click();
@@ -434,7 +454,8 @@ test.describe('Pop-up', () => {
     await openRoom(page);
     await dynamics(page).locator('#summary').click();
     await popup(page).locator('.fold').getByText('Color temperature').click();
-    await page.waitForTimeout(700);
+    await expect(white(page)).toBeVisible();
+    for (const fold of [dynamics(page), popup(page).locator('.fold').last()]) await still(fold);
     const speed = dynamics(page).locator('ha-control-slider');
     const [first, folded, box, whites, around] = await Promise.all([row(page, 'All lights').locator('ha-control-slider'), speed,
       dynamics(page), white(page), popup(page).locator('.fold').last()].map((node) => node.boundingBox()));
@@ -577,7 +598,7 @@ test.describe('Pop-up', () => {
     const plug = row(page, 'Window plug').locator('ha-control-switch');
     await expect(plug.locator('ha-icon[slot=icon-on]')).toBeVisible();
     // On, off and not usable look different: [on, not usable, color of the icon].
-    const look = (node) => [node.classList.contains('on'), node.classList.contains('gone'), getComputedStyle(node.querySelector('[slot=icon-off]')).color];
+    const look = (node) => [node.classList.contains('on'), node.parentElement.classList.contains('disabled'), getComputedStyle(node.querySelector('[slot=icon-off]')).color];
     const color = await plug.evaluate((node) => { const probe = document.createElement('i'); probe.style.color = getComputedStyle(node).getPropertyValue('--color'); document.body.append(probe); const found = getComputedStyle(probe).color; probe.remove(); return found; });
     expect((await plug.evaluate(look)).slice(0, 2)).toEqual([true, false]);
     await plug.click();
@@ -631,6 +652,17 @@ test.describe('Details of a light', () => {
     await expect(dialog(page).locator('ha-more-info-info')).toContainText('20%');
     await dialog(page).locator('ha-more-info-info ha-icon-button-toggle, ha-more-info-info ha-icon-button').first().click();
     await expect.poll(() => home.levels('floor_lamp')).toEqual({ floor_lamp: 'off' });
+  });
+
+  // The dashboard replaces or hides a tile while its pop-up is open, for example after a lost connection.
+  test('they stay up to date without the tile', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    await openLight(page, 'Floor lamp');
+    await expect(dialog(page).locator('ha-more-info-info')).toContainText('80%');
+    await cutOff(page.locator('hue-room-tile').first());
+    await home.call('light', 'turn_on', { entity_id: 'light.floor_lamp', brightness_pct: 20 });
+    await expect(dialog(page).locator('ha-more-info-info')).toContainText('20%');
   });
 
   test('the history has an arrow back to the light', async ({ page }) => {
@@ -728,27 +760,27 @@ test.describe('Same sizes as the native tile', () => {
   const flat = ({ height, icon, controls }) => [height, ...icon, ...controls.flat()];
 
   for (const layout of ['fixed', 'higher', 'auto', 'masonry']) {
-    for (const border of ['', '0px', '4px']) {
-      test(`${layout}, border ${border || 'of the theme'}`, async ({ page }) => {
-        await open(page, layout);
+    test(`${layout}, with every border`, async ({ page }) => {
+      await open(page, layout);
+      const natives = page.locator('hui-tile-card');
+      await expect(natives).toHaveCount(6);
+      for (const border of ['', '0px', '4px']) {
         if (border) {
           await page.evaluate((width) => document.documentElement.style.setProperty('--ha-card-border-width', width), border);
-          await page.waitForTimeout(300);
+          await still(natives.last());
         }
-        const natives = page.locator('hui-tile-card');
-        await expect(natives).toHaveCount(6);
         for (let i = 0; i < 6; i += 1) {
           const own = await measure(tile(page, i));
           const other = await measure(natives.nth(i));
           // The native tile has nothing like the slider next to the name with a menu below: compare the menu.
           if (i === 4) own.controls.shift();
           const [a, b] = [flat(own), flat(other)];
-          const text = `tile ${i}: ${JSON.stringify(own)} native: ${JSON.stringify(other)}`;
+          const text = `border ${border || 'of the theme'}, tile ${i}: ${JSON.stringify(own)} native: ${JSON.stringify(other)}`;
           expect(a.length, text).toBe(b.length);
           a.forEach((value, n) => expect.soft(Math.abs(value - b[n]), text).toBeLessThan(0.6));
         }
-      });
-    }
+      }
+    });
   }
 
   test('the content of the pop-up fills the width without sections too', async ({ page }) => {
@@ -764,10 +796,10 @@ test.describe('Settings', () => {
   test.use({ viewport: { width: 1200, height: 1000 }, hasTouch: false });
 
   const edit = async (page, view = 'one', index = 0) => {
-    await open(page, view);
     await page.goto(`${home.URL}/test-rooms/${view}?edit=1`);
     await expect(tile(page)).toBeVisible({ timeout: 30000 });
-    await page.waitForTimeout(1500);
+    await started(page);
+    await still(tile(page, index));
     await page.locator('hui-card-edit-mode').nth(index).click({ position: { x: 150, y: 25 } });
     const editor = page.locator('hue-room-tile-editor');
     await expect(editor.locator('ha-expansion-panel').first()).toBeVisible();
@@ -778,7 +810,7 @@ test.describe('Settings', () => {
     : editor.locator('ha-form ha-expansion-panel').filter({ hasText: title })).first();
   const unfold = async (page, editor, title) => {
     await section(editor, title).locator('#summary').first().click();
-    await page.waitForTimeout(500);
+    await still(section(editor, title));
   };
   const config = (editor) => editor.evaluate((node) => node._config);
 
