@@ -576,9 +576,14 @@ test.describe('Pop-up', () => {
     await expect.poll(async () => (await home.levels('floor_lamp')).floor_lamp).toBeLessThan(40);
     const plug = row(page, 'Window plug').locator('ha-control-switch');
     await expect(plug.locator('ha-icon[slot=icon-on]')).toBeVisible();
+    // On, off and not usable look different: [on, not usable, color of the icon].
+    const look = (node) => [node.classList.contains('on'), node.classList.contains('gone'), getComputedStyle(node.querySelector('[slot=icon-off]')).color];
+    const color = await plug.evaluate((node) => { const probe = document.createElement('i'); probe.style.color = getComputedStyle(node).getPropertyValue('--color'); document.body.append(probe); const found = getComputedStyle(probe).color; probe.remove(); return found; });
+    expect((await plug.evaluate(look)).slice(0, 2)).toEqual([true, false]);
     await plug.click();
     await expect(row(page, 'Window plug').locator('.state')).toHaveText('Off');
     await expect(plug.locator('ha-icon[slot=icon-off]')).toBeVisible();
+    expect(await plug.evaluate(look)).toEqual([false, false, color]);
   });
 
   test('shows the percentage of the top slider in full', async ({ page }) => {

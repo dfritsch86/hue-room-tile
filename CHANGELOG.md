@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 (2026-12-30)
+
+**Better**
+- You can now see at a glance whether a switch in the pop-up is on: **on** has the full color, **off** a light version of it with a colored icon. Before, both had the same color, or a light that was off had a grey switch that looked disabled.
+- Grey now only means that a switch cannot be used at the moment, such as **Movement** while no dynamic scene is active.
+
 ## 0.10.0 (2026-12-29)
 
 **New**
