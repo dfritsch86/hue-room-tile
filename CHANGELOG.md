@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 (2026-12-31)
+
+- Version bump to stay in sync with the other cards.
+
 ## 0.12.0 (2026-12-30)
 
 **New**

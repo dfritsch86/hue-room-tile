@@ -9,7 +9,7 @@
   'use strict';
 
   // One number for Heater Tile, Dyson Tile and Hue Room Tile: the same number means the same shared code.
-  const VERSION = '0.12.0';
+  const VERSION = '0.12.1';
 
   // ================================================================ helpers
 
