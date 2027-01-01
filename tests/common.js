@@ -15,6 +15,14 @@ module.exports = ({ view, entity, small, gone, features, control, options, rows,
     return [card.tile(), card.dialog];
   });
 
+  test('Browser Back from a submenu', async ({ card, page }) => {
+    await card.open(view);
+    await card.popUp();
+    await card.enter('Device');
+    await require('./test.js').browserBack(page);
+    await expect(card.row('Device')).toBeVisible();
+  });
+
   test.describe('Tile', () => {
     test('icon labels follow the configured tap', async ({ card }) => {
       await card.open(view);

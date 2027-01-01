@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0 (2027-01-01)
+
+- See the active scene, light count and average brightness above the full-width room slider. Switch the room on or off from the header.
+
 ## 0.13.0 (2027-01-01)
 
 - Find room controls above the lights and activate scenes with one tap. Lights that are off now have grey switches that you can still tap.

@@ -491,7 +491,7 @@ test.describe('Pop-up', () => {
     await expect(white(page)).toBeVisible();
     for (const fold of [dynamics(page), popup(page).locator('.fold').last()]) await still(fold);
     const speed = dynamics(page).locator('ha-control-slider');
-    const [first, folded, box, whites, around] = await Promise.all([row(page, 'All lights').locator('ha-control-slider'), speed,
+    const [first, folded, box, whites, around] = await Promise.all([row(page, 'Shelf').locator('ha-control-slider'), speed,
       dynamics(page), white(page), popup(page).locator('.fold').last()].map((node) => node.boundingBox()));
     // Not squeezed: about as wide as the slider of a light.
     expect(folded.width).toBeGreaterThan(first.width * 0.8);
@@ -546,7 +546,7 @@ test.describe('Pop-up', () => {
     await expect(popup(page).locator('.scene')).toHaveCount(0);
     await expect(menu.locator('.value')).toHaveText('Sunset');
     const [line, title, slider] = await Promise.all([menu, popup(page).getByText('Scenes', { exact: true }).first(),
-      row(page, 'All lights').locator('ha-control-slider')].map((node) => node.boundingBox()));
+      row(page, 'Shelf').locator('ha-control-slider')].map((node) => node.boundingBox()));
     expect(Math.abs(line.x - slider.x)).toBeLessThan(1);
     expect(Math.abs(line.width - slider.width)).toBeLessThan(1);
     expect(line.height).toBe(slider.height);
@@ -558,8 +558,8 @@ test.describe('Pop-up', () => {
     await expect.poll(() => home.levels('floor_lamp')).toEqual({ floor_lamp: 55 });
     // Choosing a scene leaves the pop-up open.
     await page.waitForTimeout(800);
-    await expect(row(page, 'All lights')).toBeVisible();
-    await row(page, 'All lights').locator('ha-tile-icon').click();
+    await expect(row(page, 'Brightness')).toBeVisible();
+    await row(page, 'Brightness').locator('ha-tile-icon').click();
     await expect(menu.locator('.label')).toHaveText('None');
   });
 
@@ -580,10 +580,30 @@ test.describe('Pop-up', () => {
   test('its switch starts the scene for switching on', async ({ page }) => {
     await open(page, 'tiles');
     await openRoom(page, 12);
-    await row(page, 'All lights').locator('ha-tile-icon').click();
-    await expect(row(page, 'All lights').locator('.state')).toHaveText('Off');
-    await row(page, 'All lights').locator('ha-tile-icon').click();
+    await row(page, 'Brightness').locator('ha-tile-icon').click();
+    await expect(row(page, 'Brightness').locator('.state')).toHaveText('Lights off');
+    await row(page, 'Brightness').locator('ha-tile-icon').click();
     await expect(popup(page).locator('.scene.active')).toHaveText('Relax');
+  });
+
+  test('room heading follows the scene and fills the phone width', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 860 });
+    await open(page);
+    await openRoom(page);
+    const header = popup(page).locator('.slider-row');
+    await expect(header.locator('h2')).toHaveText('Sunset');
+    await expect(header.locator('strong')).toHaveText(['4 of 6', '62%']);
+    await popup(page).locator('.scene', { hasText: 'Movie night' }).click();
+    await expect(header.locator('h2')).toHaveText('Movie night');
+    expect((await header.locator('ha-control-slider').boundingBox()).width).toBeCloseTo((await header.boundingBox()).width);
+    await header.locator('ha-tile-icon').click();
+    await expect(header.locator('h2')).toHaveText('Lights off');
+    await expect(header.locator('strong')).toHaveText(['0 of 6', '—']);
+    const power = header.locator('.header-power');
+    await power.click();
+    await expect(header.locator('h2')).not.toHaveText('Lights off');
+    await power.click();
+    await expect(header.locator('h2')).toHaveText('Lights off');
   });
 
   test('lists scenes and lights and shows the active scene', async ({ page }) => {
@@ -591,14 +611,14 @@ test.describe('Pop-up', () => {
     await openRoom(page);
     await expect(popup(page).locator('.scenes + .dynamics + .fold + hr + .row')).toHaveCount(1);
     await expect(popup(page).locator('.fold[outlined], h3')).toHaveCount(0);
-    const label = await row(page, 'All lights').locator('.name').boundingBox();
+    const label = await row(page, 'Shelf').locator('.name').boundingBox();
     for (const title of await popup(page).locator('.fold [slot=primary]').all()) {
       expect(Math.abs((await title.boundingBox()).x - label.x)).toBeLessThan(1);
     }
     await expect(popup(page).locator('.scene')).toHaveText(['Bright', 'Movie night', 'Relax', 'Sunset']);
     await expect(popup(page).locator('.scene.active')).toHaveText('Sunset');
     await expect(popup(page).locator('.row .name'))
-      .toHaveText(['All lights', 'Ceiling 1', 'Ceiling 2', 'Floor lamp', 'Shelf', 'Sofa lamp', 'Window plug']);
+      .toHaveText(['Brightness', 'Ceiling 1', 'Ceiling 2', 'Floor lamp', 'Shelf', 'Sofa lamp', 'Window plug']);
   });
 
   test('starts a scene', async ({ page }) => {
@@ -659,7 +679,7 @@ test.describe('Pop-up', () => {
   test('shows the percentage of the top slider in full', async ({ page }) => {
     await open(page);
     await openRoom(page);
-    await drag(page, row(page, 'All lights').locator('ha-control-slider'), 0.4, async () => {
+    await drag(page, row(page, 'Brightness').locator('ha-control-slider'), 0.4, async () => {
       const bubble = popup(page).locator('.bubble').first();
       await expect(bubble).toBeVisible();
       expect(await bubble.evaluate((node) => node.matches(':popover-open'))).toBe(true);
@@ -740,14 +760,19 @@ test.describe('Details of a light', () => {
   });
 
   for (const [how, close] of [
-    ['the back button', (page) => page.goBack()],
+    ['Back twice', async (page) => {
+      await require('./test.js').browserBack(page);
+      await expect(popup(page)).toBeVisible();
+      await expect(arrow(page)).toHaveCount(0);
+      await require('./test.js').browserBack(page);
+    }],
     ['Escape', (page) => page.keyboard.press('Escape')],
   ]) {
     test(`${how} closes everything and the page can be used again`, async ({ page }) => {
       await open(page);
       await openRoom(page);
       await openLight(page, 'Shelf');
-      await page.waitForTimeout(500);
+      await still(arrow(page));
       await close(page);
       await expect(page.locator('hue-room-dialog')).toHaveCount(0);
       await tile(page).locator('ha-tile-icon').click();
@@ -763,7 +788,7 @@ test.describe('Unusual rooms', () => {
     await open(page, 'tiles');
     await expect(tile(page, 5).locator('.state')).toHaveText('2 of 2 on · 60%');
     await openRoom(page, 5);
-    await expect(popup(page).locator('.row .name')).toHaveText(['All lights', 'Desk']);
+    await expect(popup(page).locator('.row .name')).toHaveText(['Brightness', 'Desk']);
     await expect(popup(page).locator('.scene')).toHaveCount(0);
     await expect(popup(page).locator('hr')).toHaveCount(1);
   });
@@ -782,6 +807,9 @@ test.describe('Unusual rooms', () => {
     await open(page, 'tiles');
     await expect(tile(page, 7).locator('.state')).toHaveText('Unavailable');
     await expect(tile(page, 7).locator('ha-control-slider')).toHaveJSProperty('disabled', true);
+    await openRoom(page, 7);
+    await expect(popup(page).locator('h2')).toHaveText('Unavailable');
+    await expect(popup(page).locator('.slider-row strong')).toHaveText(['—', '—']);
   });
 
   test('a missing room says so', async ({ page }) => {
@@ -915,20 +943,22 @@ test('The room as a card shows everything on the dashboard', async ({ page }) =>
   await open(page, 'lights');
   await expect(page.locator('hue-room-lights .scene')).toHaveCount(4);
   await expect(page.locator('hue-room-lights .row')).toHaveCount(7);
+  await expect(page.locator('hue-room-lights .name').first()).toHaveText('All lights');
+  await expect(page.locator('hue-room-lights .slider-row')).toHaveCount(0);
   await page.locator('hue-room-lights .fold').getByText('Color temperature').click();
   await expect(page.locator('hue-room-lights .whites')).toBeVisible();
 });
 
 // Texts of the card itself (the color temperature is from Home Assistant), one line for each language of the card.
-for (const [language, on, all, color, movement, none, style] of [
-  ['en', '4 of 6 on · 62%', 'All lights', 'Color temperature', 'Dynamic scene|Sunset · Not moving|Movement|Speed', 'None', 'Scenes in the pop-up'],
-  ['de', '4 von 6 an · 62 %', 'Alle Lampen', 'Farbtemperatur', 'Dynamische Szene|Sunset · Ohne Bewegung|Bewegung|Geschwindigkeit', 'Keine', 'Szenen im Pop-up'],
-  ['es', '4 de 6 encendidas · 62 %', 'Todas las luces', 'Temperatura del color', 'Escena dinámica|Sunset · Sin movimiento|Movimiento|Velocidad', 'Ninguna', 'Escenas en la ventana'],
-  ['fr', '4 sur 6 allumées · 62 %', 'Toutes les lampes', 'Température de couleur', 'Scène dynamique|Sunset · Sans mouvement|Mouvement|Vitesse', 'Aucune', 'Scènes dans la fenêtre'],
-  ['it', '4 di 6 accese · 62%', 'Tutte le luci', 'Temperatura colore', 'Scena dinamica|Sunset · Senza movimento|Movimento|Velocità', 'Nessuna', 'Scene nella finestra'],
-  ['nl', '4 van 6 aan · 62%', 'Alle lampen', 'Kleurtemperatuur', 'Dynamische scène|Sunset · Zonder beweging|Beweging|Snelheid', 'Geen', 'Scènes in de pop-up'],
+for (const [language, on, brightness, color, movement, none, style] of [
+  ['en', '4 of 6 on · 62%', 'Brightness', 'Color temperature', 'Dynamic scene|Sunset · Not moving|Movement|Speed', 'None', 'Scenes in the pop-up'],
+  ['de', '4 von 6 an · 62 %', 'Helligkeit', 'Farbtemperatur', 'Dynamische Szene|Sunset · Ohne Bewegung|Bewegung|Geschwindigkeit', 'Keine', 'Szenen im Pop-up'],
+  ['es', '4 de 6 encendidas · 62 %', 'Brillo', 'Temperatura del color', 'Escena dinámica|Sunset · Sin movimiento|Movimiento|Velocidad', 'Ninguna', 'Escenas en la ventana'],
+  ['fr', '4 sur 6 allumées · 62 %', 'Luminosité', 'Température de couleur', 'Scène dynamique|Sunset · Sans mouvement|Mouvement|Vitesse', 'Aucune', 'Scènes dans la fenêtre'],
+  ['it', '4 di 6 accese · 62%', 'Luminosità', 'Temperatura colore', 'Scena dinamica|Sunset · Senza movimento|Movimento|Velocità', 'Nessuna', 'Scene nella finestra'],
+  ['nl', '4 van 6 aan · 62%', 'Helderheid', 'Kleurtemperatuur', 'Dynamische scène|Sunset · Zonder beweging|Beweging|Snelheid', 'Geen', 'Scènes in de pop-up'],
   // No texts of the card, so English, next to those of Home Assistant.
-  ['pl', '4 of 6 on · 62%', 'All lights', /./, 'Dynamic scene|Sunset · Not moving|Movement|Speed', 'None', 'Scenes in the pop-up'],
+  ['pl', '4 of 6 on · 62%', 'Brightness', /./, 'Dynamic scene|Sunset · Not moving|Movement|Speed', 'None', 'Scenes in the pop-up'],
 ]) {
   test(`Language ${language}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('selectedLanguage', JSON.stringify(value)), language);
@@ -936,7 +966,7 @@ for (const [language, on, all, color, movement, none, style] of [
     const text = async (locator) => (await locator.textContent()).replace(/\s/g, ' ');
     await expect.poll(() => text(tile(page).locator('.state'))).toBe(on);
     await openRoom(page);
-    await expect(popup(page).locator('.name').first()).toHaveText(all);
+    await expect(popup(page).locator('.name').first()).toHaveText(brightness);
     await expect(popup(page).locator('.fold', { has: page.locator('.wheel') })).toContainText(color);
     const dynamics = popup(page).locator('.dynamics');
     await dynamics.locator('#summary').click();
@@ -976,4 +1006,12 @@ test('Native behavior when a light returns without a group update', async ({ pag
   await expect(row(page, 'Floor lamp')).toHaveCount(0);
   restore();
   await expect(row(page, 'Floor lamp')).toBeVisible();
+});
+
+test('Browser Back from a light', async ({ page }) => {
+  await open(page);
+  await openRoom(page);
+  await openLight(page, 'Floor lamp');
+  await require('./test.js').browserBack(page);
+  await expect(popup(page)).toBeVisible();
 });

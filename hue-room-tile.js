@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.13.0';
+  const VERSION = '0.14.0';
 
   // ================================================================ helpers
 
@@ -726,6 +726,13 @@
     }
 
     closeDialog() {
+      // On browser or Companion Back, HA has already popped its dialog entry.
+      // Restore just that entry and tell the manager to keep us on its stack.
+      if (this._dialog?.open && this._views.length > 1 && history.state?.opensDialog) {
+        history.pushState({ dialog: this.localName }, '');
+        this._goBack();
+        return false;
+      }
       if (this._dialog) this._dialog.open = false;
       return true;
     }
@@ -1027,7 +1034,113 @@
     };
   };
 
+  // Status and program on the left. Keep each reading with its label on the right.
+  const headingStyle = (name) => `
+    .${name}-heading { display: flex; gap: 12px; align-items: center; min-height: 56px; padding: 3px 0; }
+    .${name}-heading .status-icon { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 50%;
+      color: var(--status-color); background: color-mix(in srgb, var(--status-color) 20%, transparent); }
+    .${name}-labels { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .${name}-labels:has(> .${name}-estimate:not([hidden])) {
+      display: grid; grid-template-columns: minmax(0, 1fr) var(--reading-width, 55%);
+      align-items: center; column-gap: 12px;
+    }
+    .${name}-heading h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; align-self: end; }
+    .${name}-heading p { margin: 0; color: var(--secondary-text-color); font-size: 13px; line-height: 18px; align-self: start; }
+    .${name}-estimate { grid-column: 2; grid-row: 1 / 3; display: grid; gap: 4px; min-width: 0;
+      color: var(--secondary-text-color); font-size: 13px; }
+    .${name}-estimate > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .${name}-estimate strong { color: var(--color); font-size: 17px; font-weight: 600; text-align: end;
+      font-variant-numeric: tabular-nums; overflow-wrap: normal; flex-shrink: 0; max-width: 60%; }
+    @media (max-width: 365px) {
+      .${name}-heading { gap: 8px; }
+      .${name}-labels:has(> .${name}-estimate:not([hidden])) { column-gap: 8px; grid-template-columns: minmax(0, 1fr) var(--reading-width, 58%); }
+    }
+  `;
+  // Let the status and the readings wrap as units. Reserve the trailing 42 px
+  // for power even when a long scene name pushes the readings to a second line.
+  const powerHeadingStyle = (name) => headingStyle(name) + `
+    .power-heading { position: relative; container: heading / inline-size; flex-wrap: wrap;
+      gap: 10px 12px; --power-space: 54px; }
+    .power-heading:has(.header-power[hidden]) { --power-space: 0px; }
+    .power-heading .header-power { position: absolute; inset-inline-end: 0; top: min(50%, 31px); transform: translateY(-50%);
+      width: 42px; height: 42px; pointer-events: auto; }
+    .power-heading .header-power[hidden], .power-heading [hidden] { display: none; }
+    .power-heading .heading-status { display: flex; align-items: center; gap: 12px; min-height: 42px;
+      flex: 100 1 max-content; min-width: 0; max-width: calc(100% - var(--power-space)); }
+    .power-heading .${name}-labels { flex: 1 1 auto; }
+    .power-heading .${name}-estimate { flex: 1 1 max-content; min-width: 144px;
+      max-width: calc(100% - var(--power-space)); margin-inline-end: var(--power-space); line-height: 20px; }
+    .power-heading .${name}-estimate strong { font-size: 16px; overflow-wrap: anywhere; }
+    .power-heading .${name}-estimate > div { overflow-wrap: anywhere; }
+    @container heading (max-width: 339px) {
+      .power-heading .header-power { top: 3px; transform: none; }
+      .power-heading .${name}-estimate { flex-basis: 100%; max-width: 100%; margin: 0;
+        grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+      .power-heading .${name}-estimate > div { flex-direction: column; gap: 2px; line-height: 18px; }
+      .power-heading .${name}-estimate strong { max-width: 100%; font-size: 17px; line-height: 20px; text-align: start; }
+    }
+  `;
+
+  function powerHeading(root, status, readings, toggle) {
+    root.classList.add('power-heading');
+    status.classList.add('heading-status');
+    const power = el('ha-control-button', 'header-power');
+    power.append(el('ha-icon', '', { icon: 'mdi:power' }));
+    power.onclick = () => {
+      if (power.isConnected && !power.hidden && !power.disabled) toggle();
+    };
+    root.append(status, readings, power);
+    return (label, available, supported = true) => {
+      power.label = power.ariaLabel = label;
+      power.hidden = !supported;
+      power.disabled = !available || !supported;
+    };
+  }
+  // Keep the row's icon actions, details button and slider. Only the label layout changes.
+  const SLIDER_HEADING_STYLE = `${powerHeadingStyle('slider')}
+    .row.slider-row { flex-direction: column; align-items: stretch; gap: 12px; }
+    .slider-row .slider-heading { flex: none; }
+    .slider-row > .control, .slider-row > .level { width: 100%; }
+    .slider-row .symbol { width: 40px; justify-content: center; }
+    .slider-row ha-tile-icon { transform: scale(1.11); }
+    .slider-row .slider-estimate { line-height: 20px; }
+    .slider-row .slider-estimate strong { color: color-mix(in srgb, var(--color) 65%, var(--primary-text-color)); }
+    .slider-row .slider-estimate > div[hidden] { display: none; }
+  `;
+
+  function sliderHeading(row, toggle) {
+    row.root.classList.add('slider-row');
+    const info = row.root.querySelector('ha-tile-info');
+    const labels = el('div', 'slider-labels', { id: info.id });
+    const title = el('h2');
+    title.append(row.state);
+    const subtitle = el('p');
+    const readings = el('div', 'slider-estimate');
+    const first = el('div');
+    const second = el('div');
+    const value = el('strong');
+    const level = el('strong');
+    const label = el('span');
+    first.append(label, value);
+    second.append(row.name, level);
+    readings.append(first, second);
+    labels.append(title, subtitle);
+    const root = info.parentElement;
+    root.classList.add('slider-heading');
+    const status = el('div');
+    status.append(root.firstElementChild, labels);
+    info.remove();
+    const power = powerHeading(root, status, readings, toggle);
+    return { level, power, update(detail, metric, reading) {
+      subtitle.textContent = detail || '';
+      first.hidden = !metric;
+      label.textContent = metric || '';
+      value.textContent = reading || '—';
+    } };
+  }
+
   const STYLE = `${BASE_STYLE}
+    ${SLIDER_HEADING_STYLE}
     :host(hue-room-brightness), :host(hue-room-scenes) { display: block; }
     ha-card.plain { height: auto; background: none; border: none; box-shadow: none; border-radius: 0; gap: 12px; }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
@@ -1230,7 +1343,7 @@
       none: 'None', popupScenes: 'Scenes in the pop-up', tiles: 'Round tiles', dropdown: 'Drop-down menu', tiled: 'Default: round tiles',
       dynamic: 'Dynamic scene', movement: 'Movement', speed: 'Speed', moving: 'Moving', still: 'Not moving', notDynamic: '{s} is not dynamic', noScene: 'No scene active',
       start: 'Scene when switching on', started: 'Default: none, Hue restores the last state of the lights',
-      scenes: 'Scenes', lights: 'Lights', all: 'All lights', on: '{n} of {m} on',
+      scenes: 'Scenes', lights: 'Lights', all: 'All lights', lightsOff: 'Lights off', count: '{n} of {m}', on: '{n} of {m} on',
       entity: 'Hue room or zone', tap: 'Default: opens the pop-up with scenes and lights',
       color: 'Slider color', gradient: 'Gradient',
       state: 'State color: the color of the lights, as on Home Assistant tiles' },
@@ -1239,7 +1352,7 @@
       none: 'Keine', popupScenes: 'Szenen im Pop-up', tiles: 'Runde Kacheln', dropdown: 'Auswahlmenü', tiled: 'Standard: runde Kacheln',
       dynamic: 'Dynamische Szene', movement: 'Bewegung', speed: 'Geschwindigkeit', moving: 'In Bewegung', still: 'Ohne Bewegung', notDynamic: '{s} ist nicht dynamisch', noScene: 'Keine Szene aktiv',
       start: 'Szene beim Einschalten', started: 'Standard: keine, Hue stellt den letzten Zustand der Lampen wieder her',
-      scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', on: '{n} von {m} an',
+      scenes: 'Szenen', lights: 'Lampen', all: 'Alle Lampen', lightsOff: 'Lampen aus', count: '{n} von {m}', on: '{n} von {m} an',
       entity: 'Hue-Raum oder -Zone', tap: 'Standard: öffnet das Pop-up mit Szenen und Lampen',
       color: 'Farbe des Reglers', gradient: 'Farbverlauf',
       state: 'Zustandsfarbe: die Farbe der Lampen, wie bei den Kacheln von Home Assistant' },
@@ -1248,7 +1361,7 @@
       none: 'Ninguna', popupScenes: 'Escenas en la ventana', tiles: 'Botones redondos', dropdown: 'Menú desplegable', tiled: 'Por defecto: botones redondos',
       dynamic: 'Escena dinámica', movement: 'Movimiento', speed: 'Velocidad', moving: 'En movimiento', still: 'Sin movimiento', notDynamic: '{s} no es dinámica', noScene: 'Ninguna escena activa',
       start: 'Escena al encender', started: 'Por defecto: ninguna, Hue restaura el último estado de las luces',
-      scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', on: '{n} de {m} encendidas',
+      scenes: 'Escenas', lights: 'Luces', all: 'Todas las luces', lightsOff: 'Luces apagadas', count: '{n} de {m}', on: '{n} de {m} encendidas',
       entity: 'Habitación o zona de Hue', tap: 'Por defecto: abre la ventana con las escenas y las luces',
       color: 'Color del control deslizante', gradient: 'Degradado',
       state: 'Color del estado: el color de las luces, como en las tarjetas de Home Assistant' },
@@ -1257,7 +1370,7 @@
       none: 'Aucune', popupScenes: 'Scènes dans la fenêtre', tiles: 'Tuiles rondes', dropdown: 'Menu déroulant', tiled: 'Par défaut : tuiles rondes',
       dynamic: 'Scène dynamique', movement: 'Mouvement', speed: 'Vitesse', moving: 'En mouvement', still: 'Sans mouvement', notDynamic: '{s} n\'est pas dynamique', noScene: 'Aucune scène active',
       start: 'Scène à l\'allumage', started: 'Par défaut : aucune, Hue rétablit le dernier état des lampes',
-      scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', on: '{n} sur {m} allumées',
+      scenes: 'Scènes', lights: 'Lampes', all: 'Toutes les lampes', lightsOff: 'Lampes éteintes', count: '{n} sur {m}', on: '{n} sur {m} allumées',
       entity: 'Pièce ou zone Hue', tap: 'Par défaut : ouvre la fenêtre avec les scènes et les lampes',
       color: 'Couleur du curseur', gradient: 'Dégradé',
       state: 'Couleur de l\'état : la couleur des lampes, comme sur les tuiles de Home Assistant' },
@@ -1266,7 +1379,7 @@
       none: 'Nessuna', popupScenes: 'Scene nella finestra', tiles: 'Riquadri rotondi', dropdown: 'Menu a discesa', tiled: 'Predefinito: riquadri rotondi',
       dynamic: 'Scena dinamica', movement: 'Movimento', speed: 'Velocità', moving: 'In movimento', still: 'Senza movimento', notDynamic: '{s} non è dinamica', noScene: 'Nessuna scena attiva',
       start: 'Scena all\'accensione', started: 'Predefinito: nessuna, Hue ripristina l\'ultimo stato delle luci',
-      scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', on: '{n} di {m} accese',
+      scenes: 'Scene', lights: 'Luci', all: 'Tutte le luci', lightsOff: 'Luci spente', count: '{n} di {m}', on: '{n} di {m} accese',
       entity: 'Stanza o zona Hue', tap: 'Predefinito: apre la finestra con le scene e le luci',
       color: 'Colore del cursore', gradient: 'Sfumatura',
       state: 'Colore dello stato: il colore delle luci, come nei riquadri di Home Assistant' },
@@ -1275,7 +1388,7 @@
       none: 'Geen', popupScenes: 'Scènes in de pop-up', tiles: 'Ronde tegels', dropdown: 'Keuzemenu', tiled: 'Standaard: ronde tegels',
       dynamic: 'Dynamische scène', movement: 'Beweging', speed: 'Snelheid', moving: 'In beweging', still: 'Zonder beweging', notDynamic: '{s} is niet dynamisch', noScene: 'Geen scène actief',
       start: 'Scène bij inschakelen', started: 'Standaard: geen, Hue herstelt de laatste stand van de lampen',
-      scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', on: '{n} van {m} aan',
+      scenes: 'Scènes', lights: 'Lampen', all: 'Alle lampen', lightsOff: 'Lampen uit', count: '{n} van {m}', on: '{n} van {m} aan',
       entity: 'Hue-kamer of -zone', tap: 'Standaard: opent de pop-up met scènes en lampen',
       color: 'Kleur van de schuifregelaar', gradient: 'Kleurverloop',
       state: 'Statuskleur: de kleur van de lampen, zoals op de tegels van Home Assistant' },
@@ -1816,7 +1929,7 @@
   // button and forgets it once it is closed.
   class HueRoomDialog extends PagesDialog {
     _start() {
-      const card = el('hue-room-lights');
+      const card = el('hue-room-lights', '', { popup: true });
       // The title can be customized. The first row still means all lights.
       const { name, ...room } = this.params.config;
       card.setConfig(room);
@@ -1906,6 +2019,15 @@
       card.classList.add('plain');
       this._row = this._roomRow({ tap: () => this._moreInfo(this._config.entity) });
       card.append(this._row.root);
+      if (this.popup) {
+        this._movingLevel = undefined;
+        this._heading = sliderHeading(this._row, () => this._switchRoom());
+        this._row.control.onMoving = (percent) => {
+          this._movingLevel = percent;
+          this._showBrightness();
+        };
+        if (room.scenes.length || room.range) card.append(el('hr'));
+      }
       this._whites = room.range ? new Whites((kelvin) => this._setRoomWhite(kelvin)) : undefined;
       this._menu = undefined;
       this._ownTitle = this._config.scenes_style === 'dropdown';
@@ -1952,8 +2074,29 @@
       if (this._whites || this._dynamics) loadPanel();
     }
 
+    _showBrightness() {
+      const { group, average } = this._room;
+      this._heading.level.textContent = !isKnown(group) ? '—' : this._movingLevel || (average ? this._percent(average) : '—');
+    }
+
+    _fillHeading(room) {
+      const { group, lights, on, scenes } = room;
+      const text = this._text;
+      const scene = on.length && scenes.find((s) => s.active && !s.gone);
+      const gone = !isKnown(group);
+      const control = this._roomLevel(room, text.fBrightness);
+      const status = gone ? this._data.formatters.formatEntityState(group) : scene ? scene.name : on.length ? text.cLights : text.lightsOff;
+      this._row.update({ name: text.cBrightness, state: status, iconLabel: this._iconLabel(text.all),
+        entity: group, hass: this.hass, color: control.color, control });
+      const count = text.count.replace('{n}', on.length).replace('{m}', lights.length);
+      this._heading.power(this._iconLabel(text.all), !gone);
+      this._heading.update(scene && !gone ? text.cScene : undefined, scene ? text.cLights : text.lights, gone || !lights.length ? undefined : count);
+      this._showBrightness();
+    }
+
     _fill(room) {
-      this._fillRoom(this._row, room, this._config.name ? this._name() : this._text.all, this._config.icon);
+      if (this.popup) this._fillHeading(room);
+      else this._fillRoom(this._row, room, this._config.name ? this._name() : this._text.all, this._config.icon);
       if (this._whites) {
         const { localize, locale } = this._data.i18n;
         this._whites.update({

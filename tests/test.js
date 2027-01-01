@@ -232,3 +232,8 @@ function nativeBehavior(test, open) {
 }
 
 module.exports = { stateChanges, nativeBehavior, checkIconLabels, checkKeyboardReturn, checkStartup, cutOff, watch, test, expect, expectState, started, still, plain, NAME, home };
+
+module.exports.browserBack = async (page) => page.evaluate(() => new Promise(resolve => {
+  window.addEventListener('popstate', () => resolve(), { once: true });
+  history.back();
+}));
