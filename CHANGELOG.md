@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2 (2027-01-02)
+
+- Long scene names now shrink and wrap to two lines in the room header. An ellipsis marks any text that still doesn’t fit.
+
 ## 0.14.1 (2027-01-02)
 
 - Removed the extra power button from the pop-up header. Tap the room icon to switch the lights on or off.

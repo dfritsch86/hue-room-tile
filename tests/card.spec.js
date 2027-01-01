@@ -586,6 +586,44 @@ test.describe('Pop-up', () => {
     await expect(popup(page).locator('.scene.active')).toHaveText('Relax');
   });
 
+  test('room title shrinks, wraps to two lines and grows back', async ({ page }) => {
+    await open(page);
+    await openRoom(page);
+    const title = popup(page).locator('.slider-heading h2');
+    const rename = (name) => popup(page).evaluate((card, name) => {
+      card._fillHeading({ ...card._room, scenes: [{ active: true, name }] });
+    }, name);
+    const layout = () => title.evaluate((node) => {
+      const reading = node.closest('.slider-heading').querySelector('.slider-estimate');
+      return {
+        size: parseFloat(getComputedStyle(node).fontSize),
+        lines: Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)),
+        clipped: node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
+        beside: reading.getBoundingClientRect().top < node.getBoundingClientRect().bottom,
+      };
+    });
+    await rename('Evening in the garden');
+    await expect.poll(async () => (await layout()).size).toBeLessThan(20);
+    expect(await layout()).toMatchObject({ clipped: false, beside: true });
+    await page.setViewportSize({ width: 320, height: 860 });
+    await expect.poll(layout).toEqual({ size: 20, lines: 1, clipped: false, beside: false });
+    await page.setViewportSize({ width: 412, height: 860 });
+    await expect.poll(async () => (await layout()).size).toBeLessThan(20);
+    await rename('Evening by the fireplace');
+    await expect.poll(layout).toEqual({ size: 14, lines: 1, clipped: false, beside: true });
+    await rename('Evening in the garden with friends');
+    await expect.poll(layout).toEqual({ size: 14, lines: 2, clipped: false, beside: true });
+    const long = 'Evening in the garden with friends and family under the stars';
+    await rename(long);
+    await expect.poll(layout).toEqual({ size: 14, lines: 2, clipped: true, beside: true });
+    await expect(title).toHaveCSS('-webkit-line-clamp', '2');
+    await expect(title).toHaveText(long);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await expect.poll(layout).toMatchObject({ size: 14, lines: 2, beside: false });
+    await rename('Sunset');
+    await expect.poll(layout).toEqual({ size: 20, lines: 1, clipped: false, beside: false });
+  });
+
   test('room heading follows the scene and fills the phone width', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 860 });
     await open(page);

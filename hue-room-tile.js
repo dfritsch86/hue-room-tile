@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.14.1';
+  const VERSION = '0.14.2';
 
   // ================================================================ helpers
 
@@ -1141,6 +1141,12 @@
 
   const STYLE = `${BASE_STYLE}
     ${SLIDER_HEADING_STYLE}
+    /* Give the title what remains after the readings, independent of its text. */
+    .slider-heading .heading-status { flex: 1 1 0; }
+    .slider-heading .slider-estimate { flex-grow: 0; }
+    .slider-heading h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 25px; }
+    .slider-heading h2.wrapped { white-space: normal; line-height: 17px; text-wrap: balance;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     :host(hue-room-brightness), :host(hue-room-scenes) { display: block; }
     ha-card.plain { height: auto; background: none; border: none; box-shadow: none; border-radius: 0; gap: 12px; }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
@@ -2015,6 +2021,32 @@
 
     getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
+    disconnectedCallback() {
+      this._titleObserver?.disconnect();
+      this._titleObserver = undefined;
+      super.disconnectedCallback();
+    }
+
+    _fitTitle(text) {
+      const title = this._row.state.parentElement;
+      if (this._titleObserver && title.title === text) return;
+      title.title = text;
+      // The subtitle shares the title's width, but its height stays put when the title wraps.
+      this._titleObserver?.disconnect();
+      this._titleObserver ??= new ResizeObserver(([{ target }]) => {
+        const title = target.previousElementSibling;
+        if (!title.clientWidth) return;
+        title.classList.remove('wrapped');
+        title.style.fontSize = '';
+        if (title.scrollWidth > title.clientWidth) {
+          const size = Math.floor(20 * title.clientWidth / title.scrollWidth);
+          title.style.fontSize = Math.max(14, size) + 'px';
+          if (title.scrollWidth > title.clientWidth) title.classList.add('wrapped');
+        }
+      });
+      this._titleObserver.observe(title.nextElementSibling);
+    }
+
     _build(card, room) {
       card.classList.add('plain');
       this._row = this._roomRow({ tap: () => this._moreInfo(this._config.entity) });
@@ -2090,6 +2122,7 @@
       const status = gone ? this._data.formatters.formatEntityState(group) : scene ? scene.name : on.length ? text.cLights : text.lightsOff;
       this._row.update({ name: text.cBrightness, state: status, iconLabel: this._iconLabel(text.all),
         entity: group, hass: this.hass, color: control.color, control });
+      this._fitTitle(status);
       const count = text.count.replace('{n}', on.length).replace('{m}', lights.length);
       this._heading.update(scene && !gone ? text.cScene : undefined, scene ? text.cLights : text.lights, gone || !lights.length ? undefined : count);
       this._showBrightness();

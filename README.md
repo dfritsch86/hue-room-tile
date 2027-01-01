@@ -102,7 +102,7 @@ Under **Content → Deep link**, enter a unique name such as `lights` (YAML opti
 
 ## The pop-up
 
-The header shows the active scene or whether the room is on, how many lights are on and their average brightness. Use the full-width slider to adjust brightness. Tap the room icon to switch the room, including your configured turn-on scene. Tap the header text to open room details.
+The header shows the active scene or whether the room is on, how many lights are on and their average brightness. Long titles shrink to 14 px before wrapping to a second line. Any further text ends with an ellipsis. Use the full-width slider to adjust brightness. Tap the room icon to switch the room, including your configured turn-on scene. Tap the header text to open room details.
 
 - **Details**: tap the name of a row for Home Assistant's own details of that light. The arrow goes back to the room. Swiping down or the back button closes everything.
 - **Scenes**: the active scene, as reported by Hue, takes the color of the room. An icon set for the scene in Home Assistant replaces the palette. The menu on the tile says "Scenes" while none is active.
