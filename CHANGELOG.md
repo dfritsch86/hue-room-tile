@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1 (2027-01-02)
+
+- Removed the extra power button from the pop-up header. Tap the room icon to switch the lights on or off.
+
 ## 0.14.0 (2027-01-01)
 
 - See the active scene, light count and average brightness above the full-width room slider. Switch the room on or off from the header.

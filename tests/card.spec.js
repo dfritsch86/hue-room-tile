@@ -599,10 +599,10 @@ test.describe('Pop-up', () => {
     await header.locator('ha-tile-icon').click();
     await expect(header.locator('h2')).toHaveText('Lights off');
     await expect(header.locator('strong')).toHaveText(['0 of 6', '—']);
-    const power = header.locator('.header-power');
-    await power.click();
+    await expect(header.locator('.header-power')).toBeHidden();
+    await header.locator('ha-tile-icon').click();
     await expect(header.locator('h2')).not.toHaveText('Lights off');
-    await power.click();
+    await header.locator('ha-tile-icon').click();
     await expect(header.locator('h2')).toHaveText('Lights off');
   });
 

@@ -8,7 +8,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.14.0';
+  const VERSION = '0.14.1';
 
   // ================================================================ helpers
 
@@ -2022,6 +2022,8 @@
       if (this.popup) {
         this._movingLevel = undefined;
         this._heading = sliderHeading(this._row, () => this._switchRoom());
+        // The room icon already toggles the lights.
+        this._heading.power('', false, false);
         this._row.control.onMoving = (percent) => {
           this._movingLevel = percent;
           this._showBrightness();
@@ -2089,7 +2091,6 @@
       this._row.update({ name: text.cBrightness, state: status, iconLabel: this._iconLabel(text.all),
         entity: group, hass: this.hass, color: control.color, control });
       const count = text.count.replace('{n}', on.length).replace('{m}', lights.length);
-      this._heading.power(this._iconLabel(text.all), !gone);
       this._heading.update(scene && !gone ? text.cScene : undefined, scene ? text.cLights : text.lights, gone || !lights.length ? undefined : count);
       this._showBrightness();
     }
