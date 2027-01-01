@@ -28,9 +28,3 @@ jobs:
           sh .github/notes.sh "$version" | grep -q .
       - name: Create the release
         run: sh .github/notes.sh "${GITHUB_REF_NAME#v}" | gh release create "$GITHUB_REF_NAME" *.js --verify-tag --title "$GITHUB_REF_NAME" --notes-file -
-      - name: Bring the text of older releases up to date
-        run: |
-          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
-            notes="$(sh .github/notes.sh "${tag#v}")"
-            if [ -n "$notes" ]; then gh release edit "$tag" --notes "$notes" < /dev/null; fi
-          done

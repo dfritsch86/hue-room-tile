@@ -96,6 +96,10 @@ hold_action:
     entity_id: scene.living_room_relax
 ```
 
+## Open from a badge or notification
+
+Under **Content → Deep link**, enter a unique name such as `lights` (YAML option `deep_link: lights`). Add `#lights` to the URL of the view containing the tile, for example `/dashboard-home/room#lights`. Use that path as the badge’s navigation path or the notification’s destination. The tile opens its dialog once and removes the fragment. Leave the field empty to disable this behavior.
+
 ## The pop-up
 
 The whole room comes first, then its scenes, then each light. What you need less often is folded away.
@@ -109,7 +113,7 @@ The whole room comes first, then its scenes, then each light. What you need less
 
   <img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/dynamic-scene.png" width="384" alt="The unfolded section Dynamic scene with movement and speed">
 
-- **Color temperature** (at the bottom): unfold it for a slider from warm to cold white, for the lights that are on. It covers the whites that all lights of the room can show. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The handle shows the average of the lights that are white now. Rooms without such lights do not have it.
+- **Color temperature** (above the individual lights): unfold it for a slider from warm to cold white, for the lights that are on. It covers the whites that all lights of the room can show. Lights that show a color become white. If no light is on, it switches on all lights that can show whites. The row and slider show the average color temperature of the lights that are white now. Rooms without such lights do not have it.
 
   <img src="https://raw.githubusercontent.com/dfritsch86/hue-room-tile/main/images/color-temperature.png" width="384" alt="The unfolded section Color temperature with its slider">
 

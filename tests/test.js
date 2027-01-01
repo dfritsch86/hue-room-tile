@@ -59,7 +59,7 @@ class Card {
   }
 
   async popUp(index = 0) {
-    await this.tile(index).locator('.row > .background').first().click(NAME);
+    await this.tile(index).locator('ha-tile-container > .background').first().click(NAME);
     await expect(this.names.first()).toBeVisible();
   }
 
@@ -120,4 +120,115 @@ const cutOff = (tile) => tile.evaluate((node) => {
   node.remove();
 });
 
-module.exports = { cutOff, watch, test, expect, expectState, started, still, plain, NAME, home };
+// Change only the browser's startup flag, then point the same card at an existing entity.
+async function checkStartup(tile, entity) {
+  const warning = tile.locator('hui-tile-card hui-warning');
+  await expect(warning).toContainText('Entity not found');
+  const restore = await tile.page().evaluateHandle(() => {
+    const app = document.querySelector('home-assistant');
+    const { config } = app.hass;
+    app._updateHass({ config: { ...config, state: 'NOT_RUNNING' } });
+    return () => app._updateHass({ config });
+  });
+  await expect(warning).toContainText('Home Assistant is starting');
+  await restore.evaluate((reset) => reset());
+  await expect(warning).toContainText('Entity not found');
+  await tile.evaluate((node, id) => node.setConfig({ ...node._config, entity: id }), entity);
+  await expect(tile.locator('ha-tile-container ha-tile-info').first()).toBeVisible();
+  await expect(warning).toHaveCount(0);
+}
+
+// Compare the actual button names after a user overrides the icon's default action.
+async function checkIconLabels(tile) {
+  const name = 'Study';
+  const icon = tile.locator('ha-tile-icon[slot=icon]');
+  for (const action of ['more-info', 'toggle']) {
+    await tile.evaluate((node, config) => node.setConfig({ ...node._config, ...config }), { name, icon_tap_action: { action } });
+    await expect(tile.locator('ha-card[role=group]')).toHaveAccessibleName(name);
+    const label = await tile.evaluate((node, toggle) =>
+      toggle && node.hass.localize('ui.card.tile.icon_toggle', { name: 'Study' }) || 'Study', action === 'toggle');
+    await expect(icon).toHaveJSProperty('accessibleLabel', label);
+    await expect(icon.getByRole('button')).toHaveAccessibleName(label);
+  }
+}
+
+async function checkKeyboardReturn(page, source, back) {
+  const row = source.locator('> .background');
+  await row.focus();
+  await row.press('Enter');
+  await expect(back).toBeVisible();
+  await expect(back.getByRole('button')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row).toBeFocused();
+}
+
+// Replay the test home's own state packets to this page only. This exercises the native
+// subscription on newer frontends where assigning hass.states no longer updates consumers.
+async function stateChanges(page) {
+  const initial = new Map();
+  await page.routeWebSocket('**/api/websocket', (browser) => {
+    const server = browser.connectToServer();
+    server.onMessage((message) => {
+      for (const packet of [JSON.parse(message)].flat()) {
+        for (const [id, state] of Object.entries(packet.event?.a || {})) {
+          const send = (event) => browser.send(JSON.stringify({ type: 'event', id: packet.id, event }));
+          initial.set(id, () => {
+            send({ r: [id] });
+            return () => send({ a: { [id]: state } });
+          });
+        }
+      }
+      browser.send(message);
+    });
+  });
+  return (id) => initial.get(id)();
+}
+
+// Use a real native tile as the reference.
+function nativeBehavior(test, open) {
+  test('Native behavior when an entity disappears and returns', async ({ page }) => {
+    const remove = await stateChanges(page);
+    const [tile, dialog] = await open(new Card(page));
+    const entity = await tile.evaluate((node) => node._config.entity);
+    const restore = remove(entity);
+    await expect(tile.locator('hui-warning')).toBeVisible();
+    await tile.evaluate(async (node) => {
+      const native = (await window.loadCardHelpers()).createCardElement({ type: 'tile', entity: node._config.entity });
+      native.id = 'reference';
+      native.hass = node.hass;
+      node.parentNode.append(native);
+    });
+    const warning = page.locator('#reference hui-warning');
+    await expect(warning).toContainText('Entity not found');
+    await expect(tile.locator('hui-warning')).toHaveText(await warning.innerText(), { useInnerText: true });
+    await expect(dialog).toHaveCount(0);
+    restore();
+    await expect(tile.locator('ha-tile-info').first()).toBeVisible();
+    await expect(tile.locator('hui-warning')).toHaveCount(0);
+  });
+
+  test('Native behavior when changing editor language and feature placement', async ({ page }) => {
+    const [tile] = await open(new Card(page), false);
+    const result = await tile.evaluate(async (node) => {
+      const editor = await node.constructor.getConfigElement();
+      const config = { ...node._config, features: [{ type: 'toggle' }], features_position: 'inline' };
+      editor.setConfig(config);
+      const labels = [];
+      for (const language of ['en', 'de', 'es', 'fr', 'it', 'nl', 'en']) {
+        editor.hass = { ...node.hass, locale: { ...node.hass.locale, language } };
+        labels.push(editor._forms[0].computeLabel({ name: 'hide_state' }));
+      }
+      let changed;
+      editor.addEventListener('config-changed', (event) => { changed = event.detail.config; });
+      editor._position.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { features_position: 'bottom' } } }));
+      return { labels, changed, expected: { ...config, features_position: 'bottom' }, context: editor._list.context.entity_id };
+    });
+    expect(result.labels[0]).toBe('Hide state');
+    expect(result.labels.at(-1)).toBe(result.labels[0]);
+    expect(new Set(result.labels).size).toBe(6);
+    expect(result.changed).toEqual(result.expected);
+    expect(result.context).toBe(result.expected.entity);
+  });
+}
+
+module.exports = { stateChanges, nativeBehavior, checkIconLabels, checkKeyboardReturn, checkStartup, cutOff, watch, test, expect, expectState, started, still, plain, NAME, home };

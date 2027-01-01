@@ -49,6 +49,7 @@ const pairs = (options) => PAIRS.flatMap(([own, native, columns, rows]) => [
 const view = (viewPath, cards) => ({ title: viewPath, path: viewPath, type: 'sections', sections: [{ type: 'grid', cards }] });
 const DASHBOARD = { views: [
   view('tiles', CARDS),
+  view('deep-link', [{ type: 'custom:hue-room-tile', entity: 'light.living_room', deep_link: 'tile-details' }]),
   view('one', [CARDS[0]]),
   // Badges that open the pop-up of the card. The last room has no tile there.
   { ...view('pill', [CARDS[0], { type: 'custom:hue-room-tile', entity: 'light.study' }]), badges: ['living_room', 'study', 'cellar'].map((name) => (

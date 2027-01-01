@@ -2,13 +2,31 @@
 //   view, entity: a device with everything, nobody changes it     small: the view of one with little
 //   features: three that fit the entity
 //   control: the element on the tile, as on Home Assistant's own    gone: the view of one without a connection
-//   options: places in the view "options" { missing, missingText, hidden }
+//   options: places in the view "options" { missing, hidden }
 //   rows: some rows of the pop-up and what they open, all: how many it has at least    detail: a row with Home Assistant's details
+//   pages: checks for pages without entity rows, keyed by their path
 //   badges: what is on the pages of the badges in the view "pill"    languages: texts of the pop-up
-const { test, expect, plain, still, NAME, home } = require('./test.js');
+const { checkIconLabels, checkKeyboardReturn, test, expect, plain, still, NAME, home, checkStartup } = require('./test.js');
 
-module.exports = ({ view, entity, small, gone, features, control, options, rows, all, detail, badges, languages }) => {
+module.exports = ({ view, entity, small, gone, features, control, options, rows, all, detail, badges, languages, pages = {} }) => {
+  require('./test.js').nativeBehavior(test, async (card, popup = true) => {
+    await card.open(view);
+    if (popup) await card.popUp();
+    return [card.tile(), card.dialog];
+  });
+
   test.describe('Tile', () => {
+    test('icon labels follow the configured tap', async ({ card }) => {
+      await card.open(view);
+      await checkIconLabels(card.tile());
+    });
+
+    test('keyboard returns to the row after details', async ({ card }) => {
+      await card.open(view);
+      await card.popUp();
+      await checkKeyboardReturn(card.page, card.row(detail), card.back);
+    });
+
     test('has the size of the native one', async ({ page, card }) => {
       await card.open('options');
       // The width and height, the middle of the icon, and the box of the control, from the card's outer edge.
@@ -35,7 +53,7 @@ module.exports = ({ view, entity, small, gone, features, control, options, rows,
       await card.open(view);
       await card.tile().evaluate((tile, types) => tile.setConfig({ ...tile._config, features_position: 'inline', features: types.map((type) => ({ type })) }), features);
       // One feature is next to the name, two are below, side by side.
-      const below = card.tile().locator('ha-card > .features hui-card-feature');
+      const below = card.tile().locator('[slot=features] hui-card-feature');
       await expect(below).toHaveCount(2);
       await expect(async () => {
         const boxes = await below.evaluateAll((found) => found.map((node) => { const { top, height } = node.getBoundingClientRect(); return { top: Math.round(top), height }; }));
@@ -46,12 +64,12 @@ module.exports = ({ view, entity, small, gone, features, control, options, rows,
 
     test('says when something is missing, hides its state, has other actions', async ({ page, card }) => {
       await card.open('options');
-      await expect(card.tile(options.missing).getByText(options.missingText)).toHaveCount(1);
+      await checkStartup(card.tile(options.missing), entity);
       const hidden = card.tile(options.hidden);
       await expect(hidden.locator('.name').first()).toBeVisible();
       expect(await hidden.locator('.state').evaluateAll((found) => found.every((node) => !node.offsetHeight || !node.textContent))).toBe(true);
       // An action of its own replaces the pop-up.
-      await hidden.locator('.row > .background').first().click(NAME);
+      await hidden.locator('ha-tile-container > .background').first().click(NAME);
       await expect(page.locator('ha-more-info-dialog ha-more-info-info')).toBeVisible();
       await expect(card.dialog.locator('.page')).toHaveCount(0);
     });
@@ -74,6 +92,23 @@ module.exports = ({ view, entity, small, gone, features, control, options, rows,
   });
 
   test.describe('Pop-up', () => {
+    test('Native behavior without history or logbook', async ({ page, card }) => {
+      await card.open(view);
+      await page.evaluate(() => {
+        const app = document.querySelector('home-assistant');
+        const { config } = app.hass;
+        app._updateHass({ config: { ...config, components: config.components.filter((key) => !['history', 'logbook'].includes(key)) } });
+      });
+      await card.popUp();
+      await expect(card.row('History')).toHaveCount(0);
+      await expect(card.dialog.locator('hui-card-features.graph, .temperatures')).toHaveCount(0);
+      await card.enter(detail);
+      await expect(card.details).toBeVisible();
+      const buttons = card.dialog.locator('ha-adaptive-dialog > ha-icon-button[slot=headerActionItems]');
+      await expect(buttons).toHaveCount(1);
+      await expect(buttons.first()).toHaveJSProperty('label', 'Settings');
+    });
+
     test('opens something with every row', async ({ card }) => {
       await card.open(view);
       await card.popUp();
@@ -90,6 +125,8 @@ module.exports = ({ view, entity, small, gone, features, control, options, rows,
           if (await native.count()) {
             await expect(native, `${title}/${name} has details`).toBeVisible();
             seen[`${title}/${name}`] = await native.evaluate((node) => node.entityId);
+          } else if (pages[`${title}/${name}`]) {
+            await pages[`${title}/${name}`](card);
           } else {
             expect(await card.names.count(), `${title}/${name} is a page`).toBeGreaterThan(0);
             await visit(name);
